@@ -1,0 +1,48 @@
+{
+  "$schema": "https://gitee.com/dotnetchina/Furion/raw/v4/schemas/v4/furion-schema.json",
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Microsoft.EntityFrameworkCore": "Information",
+      "AspNetCoreRateLimit": "None",
+      "System.Net.Http.HttpClient": "Warning"
+    },
+    "File": {
+      "Enabled": true,
+      "FileName": "logs/{0:yyyyMMdd}_{1}.log",
+      "Append": true,
+      "MinimumLevel": "Error",
+      "FileSizeLimitBytes": 10485760,
+      "MaxRollingFiles": 30
+    },
+    "Database": {
+      "Enabled": true,
+      "MinimumLevel": "Information"
+    },
+    "ElasticSearch": {
+      "Enabled": false,
+      "AuthType": "Basic",
+      "User": "admin",
+      "Password": "123456",
+      "ApiId": "",
+      "ApiKey": "",
+      "Base64ApiKey": "TmtrOEszNEJuQ0NyaWlydGtROFk6SG1RZ0w3YzBTc2lCanJTYlV3aXNzZw==",
+      "Fingerprint": "37:08:6A:C6:06:CC:9A:43:CF:ED:25:A2:1C:A4:69:57:90:31:2C:06:CA:61:56:39:6A:9C:46:11:BD:22:51:DA",
+      "ServerUris": [ "http://192.168.1.100:9200" ],
+      "DefaultIndex": "adminnet"
+    },
+    "Monitor": {
+      "GlobalEnabled": true,
+      "IncludeOfMethods": [],
+      "ExcludeOfMethods": [],
+      "BahLogLevel": "Information",
+      "WithReturnValue": true,
+      "ReturnValueThreshold": 0,
+      "JsonBehavior": "None",
+      "JsonIndented": false,
+      "UseUtcTimestamp": false,
+      "ConsoleLog": true
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "van",
+  "description": "分析项目复杂度",
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "projectPath": {
+        "type": "string",
+        "description": "项目路径"
+      }
+    },
+    "required": [
+      "projectPath"
+    ]
+  }
+}

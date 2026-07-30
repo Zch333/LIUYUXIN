@@ -1,0 +1,806 @@
+{
+  "date": "2026-07-28",
+  "gate": "V1.1 发布门#4 HTTP 越权矩阵",
+  "logins": {
+    "xinyi_student_ready": "OK",
+    "xinyi_student_pending": "OK",
+    "xinyi_student_baseline": "OK",
+    "xinyi_teacher": "OK",
+    "xinyi_class_advisor": "OK",
+    "xinyi_psychological_commissioner": "OK",
+    "xinyi_project_owner": "OK",
+    "xinyi_pi": "OK",
+    "xinyi_data_analyst": "OK",
+    "xinyi_school_admin": "OK",
+    "xinyi_system_admin": "OK",
+    "xinyi_compliance_officer": "OK",
+    "xinyi_operation_manager": "OK",
+    "xinyi_demo_viewer": "OK"
+  },
+  "matrix": [
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_ready",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_pending",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_student_baseline",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_teacher",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_class_advisor",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_psychological_commissioner",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 200,
+      "code": 400
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_project_owner",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 200,
+      "code": 400
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_pi",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 200,
+      "code": 400
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_data_analyst",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_school_admin",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_system_admin",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 500
+    },
+    {
+      "account": "xinyi_compliance_officer",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_operation_manager",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "client_me",
+      "path": "/xinyi/client/me",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "client_today",
+      "path": "/xinyi/client/today",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "teacher_dashboard",
+      "path": "/xinyi/teacher/dashboard",
+      "http": 500,
+      "code": 500
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "research_project_page",
+      "path": "/xinyi/research/project/page",
+      "http": 200,
+      "code": 200
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "research_rct_balance",
+      "path": "/xinyi/research/rct/balance-report",
+      "http": 200,
+      "code": 400
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "admin_school_page",
+      "path": "/xinyi/admin/school/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "compliance_audit_page",
+      "path": "/xinyi/compliance/audit/page",
+      "http": 200,
+      "code": 403
+    },
+    {
+      "account": "xinyi_demo_viewer",
+      "endpoint": "operation_dashboard",
+      "path": "/xinyi/operation/dashboard",
+      "http": 500,
+      "code": 500
+    }
+  ]
+}

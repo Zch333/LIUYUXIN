@@ -1,0 +1,354 @@
+using Admin.NET.Core.Service;
+using Furion.FriendlyException;
+using Mapster;
+using SqlSugar;
+
+namespace Admin.NET.Application;
+
+/// <summary>
+/// 学生端账户与今日待办协作服务。无 HTTP 路由；由 ClientAppService 门面委托。
+/// Me / Today / TodayPlan / GrowthSummary / MyReport / ClientRanking / SubmitDataRequest / Notification。
+/// </summary>
+public sealed class ClientAccountService : ITransient
+{
+    private readonly ClientGateService _gate;
+    private readonly ClientTrainingPlanResolver _planResolver;
+    private readonly UserManager _userManager;
+    private readonly SqlSugarRepository<XyParticipant> _participantRep;
+    private readonly SqlSugarRepository<XyTrainingSession> _sessionRep;
+    private readonly SqlSugarRepository<XyScaleResponse> _scaleResponseRep;
+    private readonly SqlSugarRepository<XyPointLedger> _pointLedgerRep;
+    private readonly SqlSugarRepository<XyDataRequest> _dataRequestRep;
+    private readonly SqlSugarRepository<XyReport> _reportRep;
+    private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
+    private readonly SqlSugarRepository<XyNotification> _notificationRep;
+    private readonly SqlSugarRepository<XyHrvRecord> _hrvRep;
+
+    public ClientAccountService(
+        ClientGateService gate,
+        ClientTrainingPlanResolver planResolver,
+        UserManager userManager,
+        SqlSugarRepository<XyParticipant> participantRep,
+        SqlSugarRepository<XyTrainingSession> sessionRep,
+        SqlSugarRepository<XyScaleResponse> scaleResponseRep,
+        SqlSugarRepository<XyPointLedger> pointLedgerRep,
+        SqlSugarRepository<XyDataRequest> dataRequestRep,
+        SqlSugarRepository<XyReport> reportRep,
+        SqlSugarRepository<XyAuditEvent> auditRep,
+        SqlSugarRepository<XyNotification> notificationRep,
+        SqlSugarRepository<XyHrvRecord> hrvRep)
+    {
+        _gate = gate;
+        _planResolver = planResolver;
+        _userManager = userManager;
+        _participantRep = participantRep;
+        _sessionRep = sessionRep;
+        _scaleResponseRep = scaleResponseRep;
+        _pointLedgerRep = pointLedgerRep;
+        _dataRequestRep = dataRequestRep;
+        _reportRep = reportRep;
+        _auditRep = auditRep;
+        _notificationRep = notificationRep;
+        _hrvRep = hrvRep;
+    }
+
+    /// <summary>
+    /// 获取当前登录学生的基本账户和被试档案详情。
+    /// </summary>
+    public async Task<XyClientMeOutput> Me()
+    {
+        var participant = await _gate.RequireStudentAccess();
+        return new XyClientMeOutput
+        {
+            UserId = _userManager.UserId,
+            Account = _userManager.Account,
+            RealName = _userManager.RealName,
+            Participant = participant.Adapt<XyParticipantOutput>()
+        };
+    }
+
+    /// <summary>
+    /// 获取今日任务待办状态（知情签署、设备测试、今日训练进度、危机分级提醒）。
+    /// 性能 B：计划解析批量 SQL；门控四路读 WhenAll 并行。
+    /// </summary>
+    public async Task<XyTodayOutput> Today()
+    {
+        var participant = await _gate.RequireStudentAccess();
+        var today = DateTime.Today;
+        var userId = _userManager.UserId;
+
+        var task = await _planResolver.ResolveTodayTaskAsync(participant, today);
+
+        // 独立读路径并行（A 串行 4×RTT → B 并行 1×wall-clock；不 Task.Run，避免跨线程抢 SqlSugar Scope）
+        var finishedQuery = _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && u.StartTime >= today && u.Status == XySessionStatusEnum.Finished);
+        if (task != null) finishedQuery = finishedQuery.Where(u => u.TaskId == task.Id);
+
+        var finishedTask = finishedQuery.AnyAsync();
+        var deviceTask = _auditRep.AsQueryable().ClearFilter()
+            .AnyAsync(u => u.UserId == userId && u.Action == "DeviceCheck" && u.EventTime >= today);
+        var t0Task = _scaleResponseRep.AsQueryable().ClearFilter()
+            .AnyAsync(u => u.ParticipantId == participant.Id && u.TimePoint == XyScaleTimePointEnum.T0);
+        var hrvTask = _hrvRep.AsQueryable().ClearFilter()
+            .AnyAsync(u => u.ParticipantId == participant.Id);
+
+        await Task.WhenAll(finishedTask, deviceTask, t0Task, hrvTask);
+
+        var finished = await finishedTask;
+        var deviceChecked = await deviceTask;
+        var hasT0ScaleTodo = !await t0Task;
+        var hrvRecorded = await hrvTask;
+
+        var gatingStep = XyConsentGating.ResolveGatingStep(
+            participant.Status, participant.ConsentStatus, participant.GuardianConsentStatus,
+            participant.IsMinor, participant.RiskLevel, deviceChecked, hasT0ScaleTodo, finished);
+
+        return new XyTodayOutput
+        {
+            ConsentStatus = participant.ConsentStatus,
+            DeviceChecked = deviceChecked,
+            HasT0ScaleTodo = hasT0ScaleTodo,
+            TodayTrainingFinished = finished,
+            CurrentStage = participant.Status.ToString(),
+            GatingStep = gatingStep,
+            TrainingTask = task == null ? null : new XyTrainingTaskOutput
+            {
+                TaskId = task.Id,
+                TaskName = task.Name,
+                TaskType = task.TaskType,
+                Version = task.Version,
+                ParamsJson = task.ParamsJson,
+                DifficultyRuleJson = task.DifficultyRuleJson
+            },
+            GentleReminder = XyFeedbackGenerator.TodayReminder(gatingStep),
+            HrvRecorded = hrvRecorded
+        };
+    }
+
+    /// <summary>
+    /// 获取今日训练计划（直接委托至今日任务状态查询接口）。
+    /// </summary>
+    public Task<XyTodayOutput> TodayPlan()
+    {
+        // 委托调用今日综合待办接口，保持接口逻辑一致性
+        return Today();
+    }
+
+    /// <summary>
+    /// 获取当前被试的个人成长摘要与训练累积统计数据（积分、完成Session、周完成率等）。
+    /// </summary>
+    public async Task<object> GrowthSummary()
+    {
+        var participant = await _gate.RequireStudentAccess();
+
+        // 汇总其历史获取的总积分
+        var points = await _pointLedgerRep.AsQueryable().Where(u => u.ParticipantId == participant.Id).SumAsync(u => u.Points);
+        var decayedPoints = await _pointLedgerRep.AsQueryable()
+            .Where(u => u.ParticipantId == participant.Id && u.SourceType == XyStardustPolicy.StardustDecaySourceType)
+            .SumAsync(u => u.Points);
+
+        // 统计已最终完成的训练次数
+        var sessions = await _sessionRep.AsQueryable().Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished).CountAsync();
+        var finishedTimes = await _sessionRep.AsQueryable()
+            .Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished && u.EndTime != null)
+            .Select(u => u.EndTime)
+            .ToListAsync();
+        var finishedDates = finishedTimes
+            .Where(u => u.HasValue)
+            .Select(u => DateOnly.FromDateTime(u.Value))
+            .Distinct()
+            .ToList();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var currentStreakDays = XyStardustPolicy.CountCurrentStreak(finishedDates, today);
+        var lastFinishedDate = finishedDates.OrderBy(u => u).LastOrDefault();
+        var missedTrainingDays = lastFinishedDate == default
+            ? 0
+            : Math.Max(0, today.DayNumber - lastFinishedDate.DayNumber - 1);
+        var weekStart = today.AddDays(-6);
+        var weeklyFinishedDays = finishedDates.Count(u => u >= weekStart && u <= today);
+
+        return new
+        {
+            points,
+            decayedPoints = Math.Abs(decayedPoints),
+            finishedSessions = sessions,
+            currentStreakDays,
+            missedTrainingDays,
+            weeklyCompletionRate = Math.Round(weeklyFinishedDays / 7m, 4),
+            message = "成长反馈仅用于自我观察，不构成诊断结论。"
+        };
+    }
+
+    /// <summary>
+    /// 获取最新的个人训练或心理报告信息。
+    /// </summary>
+    public async Task<object> MyReport()
+    {
+        var participant = await _gate.RequireStudentAccess();
+
+        var sessionQuery = _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished);
+        var totalSessions = await sessionQuery.CountAsync();
+        var weekStart = DateTime.Today.AddDays(-6);
+        var weeklySessions = await sessionQuery.Where(u => u.StartTime >= weekStart).CountAsync();
+        var lastSession = totalSessions == 0
+            ? null
+            : await sessionQuery.OrderByDescending(u => u.StartTime).FirstAsync();
+        var lastTrainingTime = lastSession == null ? (DateTime?)null : lastSession.EndTime ?? lastSession.StartTime;
+        var totalTrials = totalSessions == 0 ? 0 : await sessionQuery.SumAsync(u => u.TotalTrialsCount);
+        var correctTrials = totalSessions == 0 ? 0 : await sessionQuery.SumAsync(u => u.CorrectTrialsCount);
+        var averageReactionTime = totalSessions == 0 ? 0 : await sessionQuery.AvgAsync(u => u.AverageReactionTime);
+
+        // 寻找最新的报告记录（Take 避免无报告时 FirstAsync 抛异常）
+        var latestRows = await _reportRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id)
+            .OrderByDescending(u => u.CreateTime)
+            .Take(1)
+            .ToListAsync();
+        var latest = latestRows.Count > 0 ? latestRows[0] : null;
+        var averageAccuracy = totalTrials == 0 ? 0d : (double)correctTrials / totalTrials;
+        // 完成率按「本周 / 近 7 天」粗估：有周会话则用周会话占比上限 1.0，否则用总体准确率作温和建议输入
+        var weeklyCompletionRate = totalSessions == 0 ? 0d : Math.Min(1d, weeklySessions / 7d);
+        var suggestion = XyFeedbackGenerator.ReportSuggestion(weeklyCompletionRate, participant.RiskLevel);
+        if (!XyFeedbackGenerator.IsCompliant(suggestion))
+            suggestion = XyFeedbackGenerator.Disclaimer();
+
+        return latest == null
+            ? new
+            {
+                reportType = "Weekly",
+                reportJson = string.Empty,
+                suggestion,
+                disclaimer = XyFeedbackGenerator.Disclaimer(),
+                totalSessions,
+                weeklySessions,
+                lastTrainingTime,
+                averageAccuracy = Math.Round((decimal)averageAccuracy, 4),
+                averageReactionTime
+            }
+            : new
+            {
+                reportType = latest.ReportType,
+                reportJson = latest.ReportJson,
+                suggestion,
+                disclaimer = XyFeedbackGenerator.Disclaimer(),
+                totalSessions,
+                weeklySessions,
+                lastTrainingTime,
+                averageAccuracy = Math.Round((decimal)averageAccuracy, 4),
+                averageReactionTime
+            };
+    }
+
+    /// <summary>
+    /// 获取学生端可见的匿名排行榜。仅限定在当前被试的班级/项目范围内，不复用运营端权限。
+    /// </summary>
+    public async Task<List<object>> ClientRanking()
+    {
+        var participant = await _gate.RequireStudentAccess();
+        // P1：ClearFilter + 项目/班级范围（匿名榜仅展示聚合，不暴露 PII）
+        var peers = await _participantRep.AsQueryable().ClearFilter()
+            .Where(u => u.IsDelete == false && u.ProjectId == participant.ProjectId)
+            .WhereIF(participant.ClassId > 0, u => u.ClassId == participant.ClassId)
+            .Select(u => new { u.Id })
+            .ToListAsync();
+        if (peers.Count == 0) return new List<object>();
+
+        var peerIds = peers.Select(u => u.Id).ToList();
+        var pointRows = await _pointLedgerRep.AsQueryable().ClearFilter()
+            .Where(u => peerIds.Contains(u.ParticipantId))
+            .GroupBy(u => u.ParticipantId)
+            .Select(u => new { u.ParticipantId, Points = SqlFunc.AggregateSum(u.Points) })
+            .ToListAsync();
+        var sessionRows = await _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => peerIds.Contains(u.ParticipantId) && u.Status == XySessionStatusEnum.Finished)
+            .GroupBy(u => u.ParticipantId)
+            .Select(u => new { u.ParticipantId, FinishedSessions = SqlFunc.AggregateCount(u.Id) })
+            .ToListAsync();
+
+        var pointMap = pointRows.ToDictionary(u => u.ParticipantId, u => u.Points);
+        var sessionMap = sessionRows.ToDictionary(u => u.ParticipantId, u => u.FinishedSessions);
+        return peers
+            .Select(u => new
+            {
+                ParticipantId = u.Id,
+                Points = pointMap.TryGetValue(u.Id, out var points) ? points : 0,
+                FinishedSessions = sessionMap.TryGetValue(u.Id, out var sessions) ? sessions : 0
+            })
+            .OrderByDescending(u => u.Points)
+            .ThenByDescending(u => u.FinishedSessions)
+            .ThenBy(u => u.ParticipantId)
+            .Take(20)
+            .Select((u, index) => (object)new
+            {
+                rank = index + 1,
+                displayName = $"同学{index + 1:00}",
+                points = u.Points,
+                finishedSessions = u.FinishedSessions,
+                isCurrent = u.ParticipantId == participant.Id
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// 提交个人数据导出或销毁的合规申请（遵循数据主权与合规控制）。
+    /// </summary>
+    public async Task<long> SubmitDataRequest(XyDataRequestInput input)
+    {
+        var participant = await _gate.RequireStudentAccess();
+
+        // 插入一条待审核 (Pending) 的合规数据生命周期操作请求
+        var newEntity = await _dataRequestRep.AsInsertable(new XyDataRequest
+        {
+            ParticipantId = participant.Id,
+            RequestType = input.RequestType,
+            Reason = input.Reason,
+            Status = XyReviewStatusEnum.Pending
+        }).ExecuteReturnEntityAsync();
+
+        return newEntity.Id;
+    }
+
+    /// <summary>
+    /// 获取当前学生的消息通知列表（含未读数量）。
+    /// </summary>
+    public async Task<dynamic> NotificationList(XyPageInput input)
+    {
+        input ??= new XyPageInput();
+        var userId = _userManager.UserId;
+        var query = _notificationRep.AsQueryable()
+            .Where(u => u.UserId == userId && u.IsDelete == false);
+
+        var page = await query
+            .OrderBy(u => u.IsRead, OrderByType.Asc)
+            .OrderBy(u => u.CreateTime, OrderByType.Desc)
+            .ToPagedListAsync(input.Page, input.PageSize);
+        var unreadCount = await query.Where(u => !u.IsRead).CountAsync();
+        return new { items = page.Items, total = page.Total, unreadCount };
+    }
+
+    /// <summary>
+    /// 标记指定消息为已读。
+    /// </summary>
+    public async Task ReadNotification(XyIdInput input)
+    {
+        var notification = await _notificationRep.GetByIdAsync(input.Id)
+            ?? throw Oops.Oh("消息不存在");
+        if (notification.UserId != _userManager.UserId)
+            throw Oops.Oh("无权操作他人消息");
+        notification.IsRead = true;
+        await _notificationRep.AsUpdateable(notification).UpdateColumns(u => u.IsRead).ExecuteCommandAsync();
+    }
+
+    /// <summary>
+    /// 将当前学生账号下所有未读消息一次性标记为已读。
+    /// </summary>
+    public async Task ReadAllNotifications()
+    {
+        var userId = _userManager.UserId;
+        await _notificationRep.AsUpdateable()
+            .SetColumns(u => u.IsRead == true)
+            .Where(u => u.UserId == userId && !u.IsRead && !u.IsDelete)
+            .ExecuteCommandAsync();
+    }
+}

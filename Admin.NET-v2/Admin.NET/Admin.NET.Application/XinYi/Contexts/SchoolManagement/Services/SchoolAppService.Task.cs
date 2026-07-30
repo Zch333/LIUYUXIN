@@ -1,0 +1,155 @@
+using System.ComponentModel;
+using Furion.DatabaseAccessor;
+using Furion.FriendlyException;
+using Mapster;
+using SqlSugar;
+
+namespace Admin.NET.Application;
+
+/// <summary>
+/// SchoolAppService — 训练任务与计划配置分部。
+/// 负责认知训练任务的定义（如 N-back、Stroop、双任务等范式），
+/// 以及训练计划的创建与管理。训练计划将任务按时间线编排，分配给被试。
+/// </summary>
+/// <remarks>
+/// 🧪 认知训练范式说明：
+/// - N-back：工作记忆更新范式，要求被试判断当前刺激是否与 N 个前的一致
+/// - Stroop：抑制控制范式，通过字义与字体颜色的冲突测量执行功能
+/// - 双任务：同时训练工作记忆和注意力
+/// 每个任务有独立的参数配置（如 N-back 的 N 值、Stroop 的刺激呈现时间等）。
+/// </remarks>
+public partial class SchoolAppService
+{
+    /// <summary>
+    /// 分页获取训练任务定义列表。
+    /// 展示所有已配置的认知训练任务及其类型和版本。
+    /// </summary>
+    [HttpPost("task/page"), DisplayName("心忆轻训训练任务分页")]
+    public async Task<SqlSugarPagedList<XyAdminTaskOutput>> TaskPage(XyPageInput input)
+    {
+        return await _taskRep.AsQueryable()
+            .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Name.Contains(input.Keyword))
+            .OrderByDescending(u => u.CreateTime)
+            .Select(u => new XyAdminTaskOutput
+            {
+                Id = u.Id,
+                Name = u.Name,
+                TaskType = u.TaskType,
+                Version = u.Version,
+                IsEnabled = u.IsEnabled,
+                CreateTime = u.CreateTime
+            })
+            .ToPagedListAsync(input.Page, input.PageSize);
+    }
+
+    /// <summary>
+    /// 保存或修改训练任务定义。
+    /// 任务的参数配置（如自适应规则的 JSON 配置）存储在 XyTrainingTask 的 ConfigJson 字段中。
+    /// </summary>
+    /// <param name="input">训练任务实体，Id=0 时新增，Id>0 时更新</param>
+    /// <returns>保存后的任务主键 Id</returns>
+    [HttpPost("task"), DisplayName("心忆轻训保存训练任务")]
+    public async Task<long> SaveTask(XyTrainingTask input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("任务名称不能为空");
+
+        if (input.Id > 0)
+        {
+            // 更新已有任务配置，自动忽略基类审计相关元数据列
+            await _taskRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            return input.Id;
+        }
+        // 新增任务并返回自增 Id
+        var newEntity = await _taskRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        return newEntity.Id;
+    }
+
+    /// <summary>
+    /// 更新训练任务定义（委托给 SaveTask）。
+    /// 保留 PUT 入口以匹配 RESTful API 风格。
+    /// </summary>
+    [HttpPut("task"), DisplayName("心忆轻训更新训练任务")]
+    public Task<long> UpdateTask(XyTrainingTask input) => SaveTask(input);
+
+    /// <summary>
+    /// 删除训练任务定义。
+    /// 已有训练会话、计划条目或刺激材料引用时只允许停用，不允许物理删除。
+    /// 这是为了防止历史数据无法追溯。
+    /// </summary>
+    [HttpDelete("task/{id:long}"), DisplayName("心忆轻训删除训练任务")]
+    public async Task DeleteTask(long id)
+    {
+        var entity = await _taskRep.GetByIdAsync(id) ?? throw Oops.Oh("训练任务不存在");
+        
+        // 🔒 三层引用保护检查
+        if (await _sessionRep.IsAnyAsync(u => u.TaskId == id))
+            throw Oops.Oh("训练任务已有训练数据，请停用而不是删除");
+        if (await _trainingPlanItemRep.IsAnyAsync(u => u.TaskId == id))
+            throw Oops.Oh("训练任务已被训练计划引用，请先调整计划");
+        if (await _stimulusRep.IsAnyAsync(u => u.TaskId == id))
+            throw Oops.Oh("训练任务已有刺激材料引用，请先处理材料");
+
+        await _taskRep.DeleteAsync(entity);
+    }
+
+    /// <summary>
+    /// 分页获取训练计划列表。
+    /// 训练计划将多个训练任务按时间线编排，形成完整的干预方案。
+    /// 支持按项目和被试过滤查询。
+    /// </summary>
+    [HttpPost("training-plan/page"), DisplayName("心忆轻训训练计划分页")]
+    public async Task<SqlSugarPagedList<XyTrainingPlan>> TrainingPlanPage(XyPageInput input)
+    {
+        return await _trainingPlanRep.AsQueryable()
+            .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
+            .WhereIF(input.ParticipantId.HasValue, u => u.ParticipantId == input.ParticipantId)
+            .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Name.Contains(input.Keyword))
+            .OrderByDescending(u => u.CreateTime)
+            .ToPagedListAsync(input.Page, input.PageSize);
+    }
+
+    /// <summary>
+    /// 保存或修改研究项目的训练干预计划。
+    /// 每个计划包含多个计划条目（TrainingPlanItem），每个条目指定具体的训练任务和日期。
+    /// </summary>
+    [HttpPost("training-plan"), DisplayName("心忆轻训保存训练计划")]
+    public async Task<long> SaveTrainingPlan(XyTrainingPlan input)
+    {
+        if (input.ProjectId <= 0) throw Oops.Oh("项目不能为空");
+        if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("计划名称不能为空");
+
+        if (input.Id > 0)
+        {
+            await _trainingPlanRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            return input.Id;
+        }
+        var newEntity = await _trainingPlanRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        return newEntity.Id;
+    }
+
+    /// <summary>
+    /// 更新训练计划（委托给 SaveTrainingPlan）。
+    /// </summary>
+    [HttpPut("training-plan"), DisplayName("心忆轻训更新训练计划")]
+    public Task<long> UpdateTrainingPlan(XyTrainingPlan input) => SaveTrainingPlan(input);
+
+    /// <summary>
+    /// 删除训练计划。
+    /// 计划条目是计划的组成部分，会随计划一并级联删除。
+    /// </summary>
+    /// <remarks>
+    /// 📘 [UnitOfWork] 特性：
+    /// Furion 的工作单元特性，确保 DeleteAsync 操作在同一个数据库事务中执行。
+    /// 如果删除 Plan 失败，PlanItem 的删除也会回滚，保证数据一致性。
+    /// </remarks>
+    [HttpDelete("training-plan/{id:long}"), DisplayName("心忆轻训删除训练计划")]
+    [UnitOfWork]
+    public async Task DeleteTrainingPlan(long id)
+    {
+        var entity = await _trainingPlanRep.GetByIdAsync(id) ?? throw Oops.Oh("训练计划不存在");
+        
+        // 级联删除计划下的所有条目
+        await _trainingPlanItemRep.DeleteAsync(u => u.PlanId == id);
+        await _trainingPlanRep.DeleteAsync(entity);
+    }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "creative",
+  "description": "生成设计方案",
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "component": {
+        "type": "string",
+        "description": "组件名称"
+      },
+      "requirements": {
+        "type": "string",
+        "description": "需求描述"
+      }
+    },
+    "required": [
+      "component",
+      "requirements"
+    ]
+  }
+}

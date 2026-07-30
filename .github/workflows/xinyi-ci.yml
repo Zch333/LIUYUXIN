@@ -1,0 +1,107 @@
+# 心忆轻训专项 CI 骨架（保留项 #19）
+# - 无人值守：排除 Selenium UI（BaseTest / UserTest）与需 Live 环境的测试
+# - Domain 纯函数 + 权限契约可本地/CI 全绿
+# - 不启动全站、不连测试库、不改 Docker
+name: XinYi CI
+
+on:
+  push:
+    branches: [master, main, develop]
+    paths:
+      - "Admin.NET-v2/Admin.NET/**"
+      - "Admin.NET-v2/Web/**"
+      - ".github/workflows/xinyi-ci.yml"
+  pull_request:
+    branches: [master, main, develop]
+    paths:
+      - "Admin.NET-v2/Admin.NET/**"
+      - "Admin.NET-v2/Web/**"
+      - ".github/workflows/xinyi-ci.yml"
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # 禁止误开 Live HTTP 集成（需显式 XINYI_HTTP_IT=1）
+  XINYI_HTTP_IT: "0"
+
+jobs:
+  backend-domain:
+    name: Backend Domain + Contract Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Admin.NET-v2/Admin.NET
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK 10.0.302
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.302"
+
+      - name: Verify exact SDK
+        run: |
+          ver=$(dotnet --version)
+          echo "SDK=$ver"
+          test "$ver" = "10.0.302" || {
+            echo "Expected .NET SDK 10.0.302, got $ver"
+            exit 1
+          }
+
+      - name: Restore
+        run: dotnet restore Admin.NET.sln
+
+      - name: Build Application (net10.0)
+        run: dotnet build Admin.NET.Application/Admin.NET.Application.csproj -f net10.0 --no-restore -c Release
+
+      - name: Build Test project (net10.0)
+        run: dotnet build Admin.NET.Test/Admin.NET.Test.csproj -f net10.0 --no-restore -c Release
+
+      - name: Run XinYi Domain + Contract tests
+        run: >
+          dotnet test Admin.NET.Test/Admin.NET.Test.csproj
+          -f net10.0
+          -c Release
+          --no-build
+          --filter "FullyQualifiedName~Admin.NET.Test.XinYi.Domain|FullyQualifiedName~XyHttpForbiddenContractTests"
+          --logger "trx;LogFileName=xinyi-domain.trx"
+          --results-directory ./TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xinyi-domain-test-results
+          path: Admin.NET-v2/Admin.NET/TestResults/**
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend XinYi Lint + Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Admin.NET-v2/Web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24.14.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.14.1"
+
+      - name: Setup pnpm 11.5.0
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.0
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: ESLint (xinyi surfaces)
+        run: pnpm exec eslint "src/api/xinyi/**/*.{ts,tsx,vue}" "src/views/xinyi-*/**/*.{ts,tsx,vue}" "src/training-engine/**/*.{ts,tsx,vue}" --max-warnings 0
+
+      - name: Production build
+        run: pnpm run build

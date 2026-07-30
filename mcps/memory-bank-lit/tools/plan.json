@@ -1,0 +1,21 @@
+{
+  "name": "plan",
+  "description": "生成项目计划",
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string",
+        "description": "任务描述"
+      },
+      "scope": {
+        "description": "项目范围",
+        "type": "string"
+      }
+    },
+    "required": [
+      "task"
+    ]
+  }
+}

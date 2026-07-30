@@ -1,0 +1,72 @@
+# ===== .NET =====
+bin/
+obj/
+packages/
+*.log
+*.user
+*.suo
+*.userprefs
+*.dbmdl
+*.dbproj.schemaview
+*.publishsettings
+*.pubxml
+*.pubxml.user
+*.cache
+*.lst
+*.csproj.user
+
+# ===== Node =====
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+dist/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+.vite/
+*.local
+
+# ===== Admin.NET 项目特定 =====
+# 前端构建产物
+Web/dist/
+Web/.vite/
+Web/public/config.js   # 由 vite 动态生成
+Web/*.lock             # 如果后续有锁文件，建议也忽略（但你可能想提交锁文件，自行决定）
+
+# 后端发布产物
+Admin.NET/Admin.NET.Web.Entry/UpdateScripts/
+Admin.NET/Admin.NET.Web.Entry/wwwroot/
+Admin.NET/*/bin/
+Admin.NET/*/obj/
+
+# 配置文件（样例配置可提交，但本地开发配置建议忽略）
+# 如果你需要保留本地配置，可取消注释以下行：
+# Admin.NET/Admin.NET.Web.Entry/appsettings.Development.json
+# Web/.env.development.local
+# Web/.env.production.local
+
+# Docker 相关（如果你不想提交本地生成的镜像/卷数据）
+docker/data/
+docker/logs/
+
+# pnpm store
+.pnpm-store/
+.codex-runtime/
+.claude/
+.devin/
+.grok/
+.trae/
+log.txt
+Admin.NET-v2/Admin.NET/Admin.NET.Web.Entry/wwwroot/upload/
+Admin.NET-v2/Web/public/config.js
+Admin.NET-v2/Web/stats.html
+Admin.NET-v2/Admin.NET/Admin.NET.Core/Service/APIJSON/用例APIFOX.json
+docs/青少年亚临床焦虑工作记忆微训练服务平台.md
+xinyi.sql
+docs/青少年亚临床焦虑工作记忆微训练服务平台.md
+docs/青少年亚临床焦虑工作记忆微训练服务平台.doc

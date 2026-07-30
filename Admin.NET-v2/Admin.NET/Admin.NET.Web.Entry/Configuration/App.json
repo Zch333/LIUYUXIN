@@ -1,0 +1,44 @@
+{
+  "$schema": "https://gitee.com/dotnetchina/Furion/raw/v4/schemas/v4/furion-schema.json",
+  "Urls": "http://*:5005",
+  "AllowedHosts": "*",
+  "AppSettings": {
+    "InjectSpecificationDocument": true
+  },
+  "DynamicApiControllerSettings": {
+    "CamelCaseSeparator": "",
+    "SplitCamelCase": false,
+    "LowercaseRoute": false,
+    "AsLowerCamelCase": true,
+    "KeepVerb": false,
+    "KeepName": false
+  },
+  "FriendlyExceptionSettings": {
+    "DefaultErrorMessage": "系统异常，请联系管理员",
+    "ThrowBah": true,
+    "LogError": false
+  },
+  "LocalizationSettings": {
+    "SupportedCultures": [ "zh-CN", "en" ],
+    "DefaultCulture": "zh-CN",
+    "DateTimeFormatCulture": "zh-CN"
+  },
+  "CorsAccessorSettings": {
+    "WithExposedHeaders": [ "Content-Disposition", "X-Pagination", "access-token", "x-access-token" ],
+    "SignalRSupport": true
+  },
+  "SnowId": {
+    "WorkerId": 1,
+    "WorkerIdBitLength": 2,
+    "SeqBitLength": 6,
+    "WorkerPrefix": "adminnet_"
+  },
+  "Cryptogram": {
+    "StrongPassword": false,
+    "PasswordStrengthValidation": "^(?=.*\\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[~@#$%\\*-=:,\\\\?\\[\\]\\{}]).{6,16}$",
+    "PasswordStrengthValidationMsg": "密码必须包含大小写字母、数字和特殊字符的组合，长度在6-16之间",
+    "CryptoType": "SM2",
+    "PublicKey": "0484C7466D950E120E5ECE5DD85D0C90EAA85081A3A2BD7C57AE6DC822EFCCBD66620C67B0103FC8DD280E36C3B282977B722AAEC3C56518EDCEBAFB72C5A05312",
+    "PrivateKey": "8EDB615B1D48B8BE188FC0F18EC08A41DF50EA731FA28BF409E6552809E3A111"
+  }
+}

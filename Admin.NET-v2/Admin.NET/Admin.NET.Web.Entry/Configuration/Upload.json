@@ -1,0 +1,28 @@
+{
+  "$schema": "https://gitee.com/dotnetchina/Furion/raw/v4/schemas/v4/furion-schema.json",
+  "Upload": {
+    "Path": "upload/{yyyy}/{MM}/{dd}",
+    "MaxSize": 51200,
+    "ContentType": [ "image/jpg", "image/png", "image/jpeg", "image/gif", "image/bmp", "text/plain", "text/xml", "application/pdf", "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "video/mp4", "application/wps-office.docx", "application/wps-office.xlsx", "application/wps-office.pptx", "application/vnd.android.package-archive" ],
+    "EnableMd5": false
+  },
+  "OSSProvider": {
+    "Enabled": true,
+    "Provider": "Minio",
+    "Endpoint": "10.11.186.152:9000",
+    "Region": "",
+    "AccessKey": "miniodamin",
+    "SecretKey": "haiwei@123",
+    "IsEnableHttps": false,
+    "IsEnableCache": true,
+    "Bucket": "admin.net",
+    "CustomHost": ""
+  },
+  "SSHProvider": {
+    "Enabled": false,
+    "Host": "127.0.0.1",
+    "Port": 8222,
+    "Username": "sshuser",
+    "Password": "Password.1"
+  }
+}
