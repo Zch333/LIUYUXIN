@@ -424,12 +424,6 @@ export interface XinyiApprovalInput {
 	remark: string;
 }
 
-/** 导出文件下载输入（含下载目的审计日志） */
-export interface XinyiExportDownloadInput {
-	exportJobId: XinyiId;
-	downloadPurpose?: string;
-}
-
 /** 徽章定义（运营激励体系） */
 export interface XinyiBadge {
 	id?: XinyiId;

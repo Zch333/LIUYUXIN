@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Newtonsoft.Json;
@@ -125,12 +126,29 @@ public class Startup : AppStartup
         services.Configure<ForwardedHeadersOptions>(options =>
         {
             options.ForwardedHeaders = ForwardedHeaders.All;
+
+            // 审阅报告 P1-5（部署侧加固）：仅在显式配置代理名单时替换框架默认的
+            // Loopback 信任边界；未配置时保留框架默认值，绝不清空为"信任任意代理"。
+            //   "ForwardedHeaders": { "KnownProxies": [ "10.0.0.2" ], "ForwardLimit": 1 }
+            var knownProxies = App.Configuration?.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+            if (knownProxies is { Length: > 0 })
+            {
 #if NET8_0
-            options.KnownNetworks.Clear();
+                options.KnownNetworks.Clear();
 #elif NET10_0
-            options.KnownIPNetworks.Clear();
+                options.KnownIPNetworks.Clear();
 #endif
-            options.KnownProxies.Clear();
+                options.KnownProxies.Clear();
+                foreach (var proxy in knownProxies)
+                {
+                    if (!System.Net.IPAddress.TryParse(proxy, out var proxyIp))
+                        throw new InvalidOperationException($"ForwardedHeaders:KnownProxies contains invalid IP address '{proxy}'.");
+                    options.KnownProxies.Add(proxyIp);
+                }
+            }
+
+            var forwardLimit = App.Configuration?.GetValue<int?>("ForwardedHeaders:ForwardLimit");
+            if (forwardLimit is > 0) options.ForwardLimit = forwardLimit.Value;
         });
 
         // 限流服务

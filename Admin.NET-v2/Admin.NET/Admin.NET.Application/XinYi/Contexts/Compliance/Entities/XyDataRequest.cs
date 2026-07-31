@@ -29,4 +29,22 @@ public class XyDataRequest : EntityBaseTenantOrgDel
     /// 请求的合规审核处理状态
     /// </summary>
     public XyReviewStatusEnum Status { get; set; } = XyReviewStatusEnum.Pending;
+
+    /// <summary>
+    /// 审批人 Id（审阅报告 P1-3：审批证据链）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批人Id", IsNullable = true)]
+    public long? ReviewUserId { get; set; }
+
+    /// <summary>
+    /// 审批时间。与 Status 的 Pending→Processing/Rejected 转换同事务写入。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批时间", IsNullable = true)]
+    public DateTime? ReviewTime { get; set; }
+
+    /// <summary>
+    /// 审批意见（通过/拒绝理由）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批意见", Length = 512, IsNullable = true)]
+    public string ReviewRemark { get; set; }
 }

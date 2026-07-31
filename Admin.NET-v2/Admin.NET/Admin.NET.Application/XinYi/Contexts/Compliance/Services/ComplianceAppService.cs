@@ -110,12 +110,29 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
         var entity = await _dataRequestRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("数据申请不存在");
         var participant = await EnsureComplianceParticipantAccess(entity.ParticipantId);
+        if (!XyReviewStateMachine.IsApprovable(entity.Status)) throw Oops.Oh("数据申请已审批，不能重复审批");
 
-        entity.Status = input.Approved ? XyReviewStatusEnum.Processing : XyReviewStatusEnum.Rejected;
-        await _dataRequestRep.AsUpdateable(entity).UpdateColumns(u => u.Status).ExecuteCommandAsync();
+        // 🛡️ 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS，
+        // 并发/重入下仅一个请求能完成 Pending→目标态 转换，副作用动作（导出/删除/退出）不会重复执行。
+        var target = XyReviewStateMachine.ResolveDataRequestApprovalTarget(input.Approved);
+        var reviewTime = DateTime.Now;
+        var affected = await _dataRequestRep.AsUpdateable()
+            .SetColumns(u => new XyDataRequest
+            {
+                Status = target,
+                ReviewUserId = _userManager.UserId,
+                ReviewTime = reviewTime,
+                ReviewRemark = input.Remark
+            })
+            .Where(u => u.Id == input.Id && u.Status == XyReviewStatusEnum.Pending)
+            .ExecuteCommandAsync();
+        if (affected != 1) throw Oops.Oh("数据申请状态已变化，不能重复审批");
 
         if (input.Approved)
+        {
+            entity.Status = target;
             await ExecuteApprovedDataRequest(entity, participant, input.Remark);
+        }
 
         await WriteComplianceAudit("DataRequestApprove", entity.ParticipantId, participant.ProjectId, $"数据申请{(input.Approved ? "通过" : "拒绝")}：{input.Remark}");
     }
@@ -147,40 +164,42 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     }
 
     [HttpPost("export/approve"), DisplayName("心忆轻训导出审批")]
+    [UnitOfWork]
     public async Task ApproveExport(XyApproveInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Remark)) throw Oops.Oh("审批意见不能为空");
 
         var entity = await _exportRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("导出申请不存在");
         await EnsureComplianceProjectAccess(entity.ProjectId);
+        if (!XyReviewStateMachine.IsApprovable(entity.Status)) throw Oops.Oh("导出申请已审批，不能重复审批");
 
-        // 审批通过置 Approved（排队态）：Worker 以条件更新原子领取后才转 Processing，
-        // 避免多实例同时读到 Processing 任务重复生成（审阅报告 P1-4）。
-        entity.Status = input.Approved ? XyReviewStatusEnum.Approved : XyReviewStatusEnum.Rejected;
+        // 🛡️ 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS。
+        // 无此前置条件时 Completed→Approved 会让 Worker 重复生成、Rejected→Approved 可回退审批结论。
+        // 审批通过置 Approved（排队态）：Worker 以条件更新原子领取后才转 Processing。
+        var target = XyReviewStateMachine.ResolveExportApprovalTarget(input.Approved);
+        var reviewTime = DateTime.Now;
+        var affected = await _exportRep.AsUpdateable()
+            .SetColumns(u => new XyExportJob
+            {
+                Status = target,
+                ReviewUserId = _userManager.UserId,
+                ReviewTime = reviewTime,
+                ReviewRemark = input.Remark
+            })
+            .Where(u => u.Id == input.Id && u.Status == XyReviewStatusEnum.Pending)
+            .ExecuteCommandAsync();
+        if (affected != 1) throw Oops.Oh("导出申请状态已变化，不能重复审批");
 
-        await _exportRep.AsUpdateable(entity).UpdateColumns(u => u.Status).ExecuteCommandAsync();
         await WriteComplianceAudit("ExportApprove", null, entity.ProjectId, $"导出申请{(input.Approved ? "通过" : "拒绝")}：{input.Remark}");
     }
 
-    [HttpPost("download-log"), DisplayName("心忆轻训记录导出下载")]
-    public async Task LogExportDownload(XyLogDownloadInput input)
-    {
-        var exportJob = await _exportRep.GetByIdAsync(input.ExportJobId) ?? throw Oops.Oh("导出任务不存在");
-        await EnsureComplianceProjectAccess(exportJob.ProjectId);
-        if (exportJob.Status != XyReviewStatusEnum.Completed || string.IsNullOrWhiteSpace(exportJob.FileUrl))
-            throw Oops.Oh("导出任务尚未生成完成，不能记录下载");
-        if (exportJob.ExpireTime.HasValue && exportJob.ExpireTime.Value < DateTime.Now)
-            throw Oops.Oh("导出文件已过期，请重新申请");
-
-        await _downloadLogRep.InsertAsync(new XyExportDownloadLog
-        {
-            ExportJobId = input.ExportJobId,
-            DownloadUserId = _userManager.UserId,
-            DownloadTime = DateTime.Now,
-            IpAddress = ResolveClientIp()
-        });
-        await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"记录导出下载：ExportJobId={input.ExportJobId}");
-    }
+    /// <summary>
+    /// 兼容保留旧路由，但禁止客户端直接写权威下载审计。
+    /// 权威记录只允许由真实下载路径在文件验签解密成功后追加。
+    /// </summary>
+    [HttpPost("download-log"), DisplayName("心忆轻训记录导出下载（已停用）")]
+    public Task RejectStandaloneDownloadLog()
+        => throw Oops.Oh("下载审计由实际文件下载自动记录，请直接使用导出下载功能");
 
     [HttpGet("export/download/{id:long}"), DisplayName("心忆轻训合规导出下载")]
     public async Task<FileResult> DownloadExport(long id)
@@ -400,11 +419,13 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                 break;
 
             case XyDataRequestTypeEnum.Delete:
+                // 审阅报告 P1-2：删除=按 XyErasurePolicy 逐表策略的"撤回直接身份绑定"，
+                // 科研结果数据匿名保留、法定/审计记录最小化保留，不做物理删除暗示。
                 await AnonymizeParticipant(participant);
                 request.Status = XyReviewStatusEnum.Completed;
                 await _dataRequestRep.AsUpdateable(request).UpdateColumns(u => u.Status).ExecuteCommandAsync();
                 await WriteComplianceAudit("DataRequestDeleteAnonymized", participant.Id, participant.ProjectId,
-                    $"个人数据删除申请已完成去标识化：RequestId={request.Id}, Remark={remark}");
+                    XyErasurePolicy.BuildDeletionAuditSummary(request.Id, remark));
                 break;
 
             case XyDataRequestTypeEnum.Withdraw:
@@ -426,6 +447,12 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         }
     }
 
+    /// <summary>
+    /// 按 XyErasurePolicy 逐表策略执行"撤回直接身份绑定"。
+    /// 审阅报告 P1-2：此前遗漏 SchoolId/ClassId 准标识符与监护人授权记录，
+    /// 现已纳入擦除范围；科研结果表（Session/Trial/量表/积分/预警）仅经 ParticipantId
+    /// 串联，身份解绑后按 RetainAnonymized 策略匿名保留；审计/签署链按 RetainMinimal 保留。
+    /// </summary>
     private async Task AnonymizeParticipant(XyParticipant participant)
     {
         var anonymousCode = $"ANON-{participant.ProjectId}-{Guid.NewGuid():N}";
@@ -433,6 +460,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
         participant.UserId = 0;
         participant.ParticipantNo = anonymousCode;
+        participant.SchoolId = 0;
+        participant.ClassId = 0;
         participant.GradeName = string.Empty;
         participant.Gender = string.Empty;
         participant.AgeRange = string.Empty;
@@ -447,6 +476,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             {
                 u.UserId,
                 u.ParticipantNo,
+                u.SchoolId,
+                u.ClassId,
                 u.GradeName,
                 u.Gender,
                 u.AgeRange,
@@ -460,6 +491,14 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
         await _trainingPlanRep.AsUpdateable()
             .SetColumns(u => u.IsEnabled == false)
+            .Where(u => u.ParticipantId == participant.Id)
+            .ExecuteCommandAsync();
+
+        // 监护人授权记录：姓名与授权文件引用为直接标识符，擦除并撤回状态
+        await _guardianConsentRep.AsUpdateable()
+            .SetColumns(u => u.GuardianName == anonymousCode)
+            .SetColumns(u => u.FileId == null)
+            .SetColumns(u => u.Status == XyConsentStatusEnum.Withdrawn)
             .Where(u => u.ParticipantId == participant.Id)
             .ExecuteCommandAsync();
 
@@ -482,12 +521,11 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
     private string ResolveClientIp()
     {
-        var httpContext = _httpContextAccessor.HttpContext;
-        var forwardedFor = httpContext?.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(forwardedFor))
-            return forwardedFor.Split(',')[0].Trim();
-
-        return httpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+        // 🛡️ 审阅报告 P1-5：业务代码绝不直接信任 X-Forwarded-For 原始请求头（直连客户端可伪造）。
+        // 只读取 ForwardedHeaders 中间件处理后的 Connection.RemoteIpAddress：
+        // 中间件仅在直接对端是受信代理时才用转发头重写 RemoteIpAddress（Startup.cs UseForwardedHeaders），
+        // 受信代理名单由 ForwardedHeaders:KnownProxies 配置收窄。
+        return _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
     }
 
     private async Task<List<long>?> GetComplianceProjectIds()

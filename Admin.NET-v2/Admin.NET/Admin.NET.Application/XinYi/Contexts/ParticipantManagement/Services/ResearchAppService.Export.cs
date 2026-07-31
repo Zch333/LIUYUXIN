@@ -71,29 +71,17 @@ public partial class ResearchAppService
     }
 
     /// <summary>
-    /// 科研端下载导出文件前落审计，确保"谁在何时下载哪个数据包"可追溯。
+    /// 兼容保留旧路由，但禁止客户端直接写权威下载审计。
+    /// 权威记录只允许由真实下载路径在文件验签解密成功后追加。
     /// </summary>
-    [HttpPost("export/download-log"), DisplayName("心忆轻训科研导出下载审计")]
+    [HttpPost("export/download-log"), DisplayName("心忆轻训科研导出下载审计（已停用）")]
     [XyAuthorize(XyRole.Research)]
-    public async Task LogExportDownload(XyLogDownloadInput input)
-    {
-        var exportJob = await _exportRep.GetByIdAsync(input.ExportJobId) ?? throw Oops.Oh("导出任务不存在");
-        await EnsureResearchProjectAccess(exportJob.ProjectId);
-        AssertExportDownloadable(exportJob);
-
-        await _downloadLogRep.InsertAsync(new XyExportDownloadLog
-        {
-            ExportJobId = input.ExportJobId,
-            DownloadUserId = _accessGuard.UserId,
-            DownloadTime = DateTime.Now,
-            IpAddress = string.Empty
-        });
-
-        await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端记录导出下载：ExportJobId={0}", input.ExportJobId));
-    }
+    public Task RejectStandaloneDownloadLog()
+        => throw Oops.Oh("下载审计由实际文件下载自动记录，请直接使用导出下载功能");
 
     /// <summary>
     /// 科研端受控下载导出文件。文件不走 wwwroot 静态目录，必须经过权限、状态和过期校验。
+    /// 下载审计（谁/何时/何 IP 下载了哪份文件）在验签解密成功后写入，是唯一权威下载证据。
     /// </summary>
     [HttpGet("export/download/{id:long}"), DisplayName("心忆轻训科研导出下载")]
     [XyAuthorize(XyRole.Research)]
@@ -111,7 +99,8 @@ public partial class ResearchAppService
             ExportJobId = id,
             DownloadUserId = _accessGuard.UserId,
             DownloadTime = DateTime.Now,
-            IpAddress = string.Empty
+            // 审阅报告 P1-5：只读 ForwardedHeaders 中间件处理后的 RemoteIpAddress，不信原始 XFF 头
+            IpAddress = App.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty
         });
 
         await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端下载导出文件：ExportJobId={0}", id));

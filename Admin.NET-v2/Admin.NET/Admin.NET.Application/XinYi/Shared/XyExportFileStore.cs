@@ -55,6 +55,9 @@ public static class XyExportFileStore
     /// <summary>加密密钥的配置路径（IConfiguration）</summary>
     private const string KeyConfigurationPath = "XinYi:Export:AesKey";
 
+    /// <summary>遗留 XYENC1 读取开关的配置路径（默认 false，仅迁移期临时打开）</summary>
+    private const string AllowLegacyReadConfigurationPath = "XinYi:Export:AllowLegacyV1Read";
+
     /// <summary>CSV 文件的 MIME 类型（含 UTF-8 编码声明）</summary>
     private const string CsvContentType = "text/csv; charset=utf-8";
 
@@ -115,10 +118,52 @@ public static class XyExportFileStore
         // 认证加密写入（XYENC2）
         var plainBytes = GetUtf8BomBytes(plainText);
         var encryptedBytes = XyExportCrypto.EncryptGcm(plainBytes, ResolveEncryptionKey(), associatedData);
-        await File.WriteAllBytesAsync(physicalPath, encryptedBytes, cancellationToken);
+        await WriteAtomicAsync(physicalPath, encryptedBytes, cancellationToken);
 
         // 返回规范化后的虚拟路径（使用 / 分隔符，与 URL 风格一致）
         return Path.Combine(normalizedDirectory, encryptedFileName).Replace('\\', '/');
+    }
+
+    /// <summary>
+    /// 原子发布写入（审阅报告 P2-2）：先写同卷唯一 .tmp，Flush 并校验长度后
+    /// 同卷 Move 到最终路径。进程在写入中途崩溃只会留下 .tmp 残件，
+    /// 最终路径永远要么不存在、要么是完整文件，不存在半写状态。
+    /// </summary>
+    private static async Task WriteAtomicAsync(string physicalPath, byte[] content, CancellationToken cancellationToken)
+    {
+        var tempPath = $"{physicalPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var stream = new FileStream(
+                tempPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await stream.WriteAsync(content, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+                stream.Flush(flushToDisk: true);
+                if (stream.Length != content.LongLength)
+                    throw new IOException("XinYi export temp file length mismatch after write.");
+            }
+
+            File.Move(tempPath, physicalPath, overwrite: true);
+        }
+        catch
+        {
+            // 失败时尽力清理临时文件；清理失败不遮蔽主异常
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch (IOException)
+            {
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -144,8 +189,15 @@ public static class XyExportFileStore
         var payload = await File.ReadAllBytesAsync(physicalPath, cancellationToken);
 
         // 按魔数判定：明文文件直接拒绝（Fail Fast），杜绝绕过加密的下载通道
-        if (XyExportCrypto.DetectFormat(payload) == XyExportCipherFormat.Plain)
+        var format = XyExportCrypto.DetectFormat(payload);
+        if (format == XyExportCipherFormat.Plain)
             throw new InvalidOperationException("XinYi export file is not encrypted and cannot be downloaded.");
+
+        // 审阅报告 P2-3：遗留 XYENC1（AES-CBC，无认证标签）读取必须显式开关。
+        // 迁移期临时打开 XinYi:Export:AllowLegacyV1Read，迁移完成后必须彻底关闭，
+        // 防止"临时兼容路径"永久存在成为无认证解密面。
+        if (format == XyExportCipherFormat.LegacyV1 && !IsLegacyV1ReadAllowed())
+            throw new InvalidOperationException("XinYi legacy XYENC1 export file read is disabled. Set XinYi:Export:AllowLegacyV1Read=true only during migration.");
 
         // 验签解密（XYENC2 任何篡改都会抛出 CryptographicException）
         var plainBytes = XyExportCrypto.Decrypt(payload, ResolveEncryptionKey(), associatedData);
@@ -195,6 +247,13 @@ public static class XyExportFileStore
 
     /// <summary>获取主加密密钥（供 Worker 构建 AAD / 子密钥派生场景复用）</summary>
     public static byte[] ResolveMasterKey() => ResolveEncryptionKey();
+
+    /// <summary>
+    /// 遗留 XYENC1 读取开关（审阅报告 P2-3）：默认关闭。
+    /// 仅在历史 CBC 文件迁移期通过 XinYi:Export:AllowLegacyV1Read=true 临时打开。
+    /// </summary>
+    public static bool IsLegacyV1ReadAllowed()
+        => bool.TryParse(App.Configuration?[AllowLegacyReadConfigurationPath], out var allowed) && allowed;
 
     // ================================================================
     // 路径安全方法
@@ -266,7 +325,9 @@ public static class XyExportFileStore
     /// <summary>
     /// 解析加密密钥：优先从配置文件 XinYi:Export:AesKey 获取，
     /// 未设置时从环境变量 XINYI_EXPORT_AES_KEY 获取。
-    /// 密钥材料通过 SHA256 哈希为 32 字节（256 位）作为 AES 密钥。
+    /// 审阅报告 P2-4 密钥材料硬化：推荐配置为密码学随机生成的 32 字节密钥的
+    /// Base64 编码（直接使用原始字节，不损失熵）；任意字符串材料按历史行为
+    /// SHA256 派生以兼容既有部署——该路径不提升口令熵，新部署禁止弱口令材料。
     /// </summary>
     private static byte[] ResolveEncryptionKey()
     {
@@ -276,8 +337,26 @@ public static class XyExportFileStore
         if (string.IsNullOrWhiteSpace(keyMaterial))
             throw new InvalidOperationException(
                 $"XinYi export encryption key is not configured. Set {KeyConfigurationPath} or {KeyEnvironmentVariable}.");
-        // SHA256 哈希得到 32 字节密钥（AES-256 需要 32 字节密钥）
+        // 优先按 Base64 编码的 32 字节随机密钥解析；失败则按历史任意字符串材料 SHA256 派生
+        if (TryDecodeBase64Key32(keyMaterial, out var rawKey)) return rawKey;
         return SHA256.HashData(Encoding.UTF8.GetBytes(keyMaterial));
+    }
+
+    /// <summary>尝试按 Base64 解码为恰好 32 字节的密钥材料。</summary>
+    private static bool TryDecodeBase64Key32(string material, out byte[] key)
+    {
+        key = [];
+        try
+        {
+            var decoded = Convert.FromBase64String(material.Trim());
+            if (decoded.Length != 32) return false;
+            key = decoded;
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

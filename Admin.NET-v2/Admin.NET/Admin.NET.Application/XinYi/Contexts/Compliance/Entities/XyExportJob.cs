@@ -41,4 +41,48 @@ public class XyExportJob : EntityBaseTenantOrgDel
     /// </summary>
     [SugarColumn(ColumnDescription = "导出文件地址", Length = 512, IsNullable = true)]
     public string FileUrl { get; set; }
+
+    /// <summary>
+    /// 审批人 Id（审阅报告 P1-3：审批证据链，回答"谁在何时审批了什么"）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批人Id", IsNullable = true)]
+    public long? ReviewUserId { get; set; }
+
+    /// <summary>
+    /// 审批时间。与 Status 的 Pending→Approved/Rejected 转换同事务写入。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批时间", IsNullable = true)]
+    public DateTime? ReviewTime { get; set; }
+
+    /// <summary>
+    /// 审批意见（通过/拒绝理由）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "审批意见", Length = 512, IsNullable = true)]
+    public string ReviewRemark { get; set; }
+
+    /// <summary>
+    /// 当前持有任务执行权的 Worker 实例标识（机器名:进程Id）。
+    /// 审阅报告 P1-6：配合 LeaseUntil 实现崩溃任务的超时回收。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "执行Worker标识", Length = 128, IsNullable = true)]
+    public string WorkerId { get; set; }
+
+    /// <summary>
+    /// 执行租约到期时间。Processing 状态超过该时间即视为 Worker 崩溃，
+    /// 其他实例可按"Approved OR (Processing AND LeaseUntil&lt;now)"条件原子重领（P1-6）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "执行租约到期时间", IsNullable = true)]
+    public DateTime? LeaseUntil { get; set; }
+
+    /// <summary>
+    /// 已尝试执行次数。达到上限后进入死信（Closed），不再无限重试（P1-6）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "已尝试执行次数")]
+    public int AttemptCount { get; set; }
+
+    /// <summary>
+    /// 最近一次执行失败的脱敏原因（完整堆栈仅在应用日志，不入库）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "最近失败原因", Length = 512, IsNullable = true)]
+    public string LastError { get; set; }
 }

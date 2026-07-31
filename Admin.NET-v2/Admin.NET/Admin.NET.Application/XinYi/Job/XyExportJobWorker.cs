@@ -19,6 +19,24 @@ public class XyExportJobWorker : IJob
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<XyExportJobWorker> _logger;
 
+    /// <summary>执行租约时长：必须大于 JobTimeout，保证正常执行期间租约不过期（无须心跳）。</summary>
+    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(10);
+
+    /// <summary>单任务生成超时（P2-1 短期缓解：防止单个大任务无限占用 Worker）。</summary>
+    private static readonly TimeSpan JobTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>最大尝试次数：达到后进入死信（Closed），不再无限重试（P1-6）。</summary>
+    private const int MaxAttempts = 3;
+
+    /// <summary>本 Worker 实例标识（机器名:进程Id）：多实例/多 Pod 下区分执行权持有者（P1-6）。</summary>
+    private static readonly string CurrentWorkerId = $"{Environment.MachineName}:{Environment.ProcessId}";
+
+    /// <summary>单任务最大导出行数（防 OOM 上限；流式管线改造前的前置熔断），全数据集统一适用（P2-1）。</summary>
+    private const int MaxExportRows = 500_000;
+
+    /// <summary>单任务明文字节上限（P2-1 短期缓解：行数之外再卡字节数，防宽表撑爆内存）。</summary>
+    private const int MaxExportPlainBytes = 256 * 1024 * 1024;
+
     public XyExportJobWorker(IServiceScopeFactory scopeFactory, ILogger<XyExportJobWorker> logger)
     {
         _scopeFactory = scopeFactory;
@@ -30,44 +48,122 @@ public class XyExportJobWorker : IJob
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>().CopyNew();
 
-        // 取一批"已通过待生成"的导出任务（审批通过后 Status 置为 Approved）
+        // 审阅报告 P1-6：领取条件 = Approved 新任务 OR (Processing 且租约已过期的崩溃残留任务)。
+        // 没有 lease 时进程崩溃会让任务永久卡死 Processing；LeaseUntil 到期即允许其他实例重领。
+        var now = DateTime.Now;
         var jobs = await db.Queryable<XyExportJob>()
-            .Where(u => u.Status == XyReviewStatusEnum.Approved)
+            .Where(u => u.Status == XyReviewStatusEnum.Approved ||
+                (u.Status == XyReviewStatusEnum.Processing && u.LeaseUntil != null && u.LeaseUntil < now))
             .Take(5).ToListAsync();
 
         foreach (var job in jobs)
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            // 🛡️ 原子领取：UPDATE ... WHERE Status=Approved，只有受影响行数=1 的实例获得执行权。
-            // Concurrent=false 只能阻止同一调度实例内部并发，无法阻止多实例/多 Pod 重复领取，
-            // 必须以数据库条件更新作为分布式互斥（compare-and-swap）。
+            // 死信判定：租约过期且已达最大尝试次数 → Closed（永久失败），不再无限重试或永久卡死
+            if (job.Status == XyReviewStatusEnum.Processing && job.AttemptCount >= MaxAttempts)
+            {
+                var deadLettered = await db.Updateable<XyExportJob>()
+                    .SetColumns(u => u.Status == XyReviewStatusEnum.Closed)
+                    .SetColumns(u => u.LeaseUntil == null)
+                    .SetColumns(u => u.LastError == $"Exceeded max attempts ({MaxAttempts}), moved to dead letter.")
+                    .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing &&
+                        u.LeaseUntil != null && u.LeaseUntil < now)
+                    .ExecuteCommandAsync() == 1;
+                if (deadLettered)
+                {
+                    _logger.LogWarning("心忆导出任务 {JobId} 达到重试上限进入死信", job.Id);
+                    await db.Insertable(new XyAuditEvent
+                    {
+                        ProjectId = job.ProjectId,
+                        Action = "ExportDeadLetter",
+                        Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 达到重试上限（{MaxAttempts}），进入死信",
+                        EventTime = DateTime.Now
+                    }).ExecuteCommandAsync();
+                }
+                continue;
+            }
+
+            // 🛡️ 原子领取：旧状态条件 CAS（Approved 或租约过期的 Processing），只有受影响行数=1 的实例获得执行权。
+            // 领取同时写入 WorkerId/新租约/尝试计数：完成与失败回写都必须通过 WorkerId 守卫，
+            // 防止崩溃恢复后旧实例的迟到写覆盖新实例状态。
+            var leaseUntil = DateTime.Now.Add(LeaseDuration);
             var claimed = await db.Updateable<XyExportJob>()
                 .SetColumns(u => u.Status == XyReviewStatusEnum.Processing)
-                .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Approved)
+                .SetColumns(u => u.WorkerId == CurrentWorkerId)
+                .SetColumns(u => u.LeaseUntil == leaseUntil)
+                .SetColumns(u => u.AttemptCount == u.AttemptCount + 1)
+                .SetColumns(u => u.LastError == null)
+                .Where(u => u.Id == job.Id &&
+                    (u.Status == XyReviewStatusEnum.Approved ||
+                     (u.Status == XyReviewStatusEnum.Processing && u.LeaseUntil != null && u.LeaseUntil < now)))
                 .ExecuteCommandAsync() == 1;
             if (!claimed) continue; // 已被其他实例领取
 
+            string? generatedFileUrl = null;
             try
             {
-                var fileUrl = await GenerateExportFile(db, job, stoppingToken);
-                // CAS 完成态：仅当仍处于 Processing（本实例持有）才允许置完成，防失败实例覆盖成功态
+                // 单任务执行超时（P2-1 短期缓解）：生成必须在租约时长内完成，
+                // 因此无须执行中心跳——JobTimeout < LeaseDuration 保证正常执行不会让租约过期。
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                timeoutCts.CancelAfter(JobTimeout);
+                generatedFileUrl = await GenerateExportFile(db, job, timeoutCts.Token);
+
+                // CAS 完成态：仅当仍由本实例持有（Processing + WorkerId 匹配）才允许置完成，防迟到写覆盖
                 var completed = await db.Updateable<XyExportJob>()
                     .SetColumns(u => new XyExportJob
                     {
                         Status = XyReviewStatusEnum.Completed,
                         ExpireTime = DateTime.Now.AddMinutes(10), // 合规下载链接仅短时有效
-                        FileUrl = fileUrl
+                        FileUrl = generatedFileUrl,
+                        LeaseUntil = null
                     })
-                    .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing)
+                    .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing && u.WorkerId == CurrentWorkerId)
                     .ExecuteCommandAsync() == 1;
                 if (!completed)
                 {
-                    _logger.LogWarning("心忆导出任务 {JobId} 完成态更新未生效（状态已变更），跳过审计", job.Id);
+                    DeleteGeneratedFileIfPresent(generatedFileUrl, job.Id);
+                    _logger.LogWarning("心忆导出任务 {JobId} 完成态更新未生效（执行权已变更），已清理本次生成文件并跳过审计", job.Id);
                     continue;
                 }
+            }
+            catch (Exception ex)
+            {
+                DeleteGeneratedFileIfPresent(generatedFileUrl, job.Id);
 
-                // 写审计（追加型）
+                // 单个任务失败不阻断整批：审计对外脱敏，完整异常进应用日志供运维排障。
+                var messageHash = HashDiagnosticMessage(ex.Message);
+                var redactedMessage = RedactExceptionMessage(ex.Message);
+                _logger.LogError(ex,
+                    "心忆导出任务失败 JobId={JobId} ProjectId={ProjectId} DatasetType={DatasetType} MessageHash={MessageHash}",
+                    job.Id, job.ProjectId, job.DatasetType, messageHash);
+
+                // 未达重试上限 → 回 Approved 重新排队（下次扫描按租约重新领取）；
+                // 达到上限 → 死信 Closed。均 CAS 守卫执行权，避免覆盖其他实例状态。
+                var requeue = job.AttemptCount + 1 < MaxAttempts;
+                await db.Updateable<XyExportJob>()
+                    .SetColumns(u => new XyExportJob
+                    {
+                        Status = requeue ? XyReviewStatusEnum.Approved : XyReviewStatusEnum.Closed,
+                        FileUrl = null,
+                        LeaseUntil = null,
+                        LastError = $"{ex.GetType().Name}: {redactedMessage}"
+                    })
+                    .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing && u.WorkerId == CurrentWorkerId)
+                    .ExecuteCommandAsync();
+                await db.Insertable(new XyAuditEvent
+                {
+                    ProjectId = job.ProjectId,
+                    Action = requeue ? "ExportRetryScheduled" : "ExportFailed",
+                    Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 生成失败（第 {job.AttemptCount + 1} 次，{(requeue ? "将重试" : "进入死信")}）：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}",
+                    EventTime = DateTime.Now
+                }).ExecuteCommandAsync();
+                continue;
+            }
+
+            try
+            {
+                // 状态已经完成后，审计追加失败不能反向把已生成任务误判为失败或删除有效文件。
                 await db.Insertable(new XyAuditEvent
                 {
                     ProjectId = job.ProjectId,
@@ -76,28 +172,26 @@ public class XyExportJobWorker : IJob
                     EventTime = DateTime.Now
                 }).ExecuteCommandAsync();
             }
-            catch (Exception ex)
+            catch (Exception auditException)
             {
-                // 单个任务失败不阻断整批：审计对外脱敏，完整异常进应用日志供运维排障。
-                var messageHash = HashDiagnosticMessage(ex.Message);
-                var redactedMessage = RedactExceptionMessage(ex.Message);
-                _logger.LogError(ex,
-                    "心忆导出任务失败 JobId={JobId} ProjectId={ProjectId} DatasetType={DatasetType} MessageHash={MessageHash}",
-                    job.Id, job.ProjectId, job.DatasetType, messageHash);
-
-                // CAS 失败态：仅关闭仍由本实例持有（Processing）的任务，避免覆盖其他实例的成功态
-                await db.Updateable<XyExportJob>()
-                    .SetColumns(u => new XyExportJob { Status = XyReviewStatusEnum.Closed, FileUrl = null })
-                    .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing)
-                    .ExecuteCommandAsync();
-                await db.Insertable(new XyAuditEvent
-                {
-                    ProjectId = job.ProjectId,
-                    Action = "ExportFailed",
-                    Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 生成失败：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}",
-                    EventTime = DateTime.Now
-                }).ExecuteCommandAsync();
+                _logger.LogError(auditException,
+                    "心忆导出任务 {JobId} 已完成，但 ExportGenerated 审计追加失败，请由运维补录审计",
+                    job.Id);
             }
+        }
+    }
+
+    private void DeleteGeneratedFileIfPresent(string? fileUrl, long jobId)
+    {
+        if (string.IsNullOrWhiteSpace(fileUrl)) return;
+
+        try
+        {
+            XyExportFileStore.DeleteIfExists(fileUrl);
+        }
+        catch (Exception cleanupException)
+        {
+            _logger.LogWarning(cleanupException, "心忆导出任务 {JobId} 孤儿文件清理失败 FileUrl={FileUrl}", jobId, fileUrl);
         }
     }
 
@@ -114,6 +208,12 @@ public class XyExportJobWorker : IJob
         var csv = BuildCsv(rows);
         csv = AppendWatermark(csv, job, watermarkKey);
 
+        // P2-1 短期缓解：行数上限之外再卡明文字节上限，超限时 Fail Fast 引导拆分导出
+        var plainByteCount = Encoding.UTF8.GetByteCount(csv);
+        if (plainByteCount > MaxExportPlainBytes)
+            throw new InvalidOperationException(
+                $"Export plain payload {plainByteCount} bytes exceeds the per-job limit {MaxExportPlainBytes}. Split the export by time range.");
+
         var relativeDirectory = job.ProjectId.ToString(CultureInfo.InvariantCulture);
         var fileName = $"xy_export_{job.Id}_{SafeFilePart(job.DatasetType)}_{DateTime.Now:yyyyMMddHHmmss}.csv";
         return await XyExportFileStore.EncryptAndWriteAsync(relativeDirectory, fileName, csv, stoppingToken, BuildAssociatedData(job));
@@ -127,26 +227,34 @@ public class XyExportJobWorker : IJob
         => Encoding.UTF8.GetBytes($"ExportJobId={job.Id};ProjectId={job.ProjectId};DatasetType={job.DatasetType}");
 
     /// <summary>
-    /// 函数式核心边界：按数据集类型构造不可变行集合，字段均为科研最小必要字段。
+    /// 函数式核心边界：按数据集类型构造不可变行集合。
+    /// 审阅报告 P1-1：字段去标识化策略由 XyExportFieldPolicy 统一裁决——
+    /// 科研导出（ResearchDeidentified）删除/泛化可关联标识；
+    /// 个人数据访问导出（SubjectAccessRequest）保持主体本人完整数据。
     /// </summary>
     private static async Task<List<Dictionary<string, object>>> BuildDatasetRows(ISqlSugarClient db, XyExportJob job, byte[] pseudonymKey)
     {
         var datasetType = (job.DatasetType ?? string.Empty).Trim().ToLowerInvariant();
+        var purpose = XyExportFieldPolicy.ResolvePurpose(job.DatasetType);
 
         if (datasetType is "participantinfo" or "participants")
-            return await BuildParticipantRows(db, job.ProjectId, pseudonymKey);
+            return XyExportFieldPolicy.ApplyPolicy(
+                await BuildParticipantRows(db, job.ProjectId, pseudonymKey), XyExportFieldPolicy.Participants, purpose);
 
         if (TryParsePersonalDataParticipantId(datasetType, out var participantId))
             return await BuildPersonalDataRows(db, job.ProjectId, participantId);
 
         if (datasetType is "trainingsession" or "sessionsummary")
-            return await BuildTrainingSessionRows(db, job.ProjectId, pseudonymKey);
+            return XyExportFieldPolicy.ApplyPolicy(
+                await BuildTrainingSessionRows(db, job.ProjectId, pseudonymKey), XyExportFieldPolicy.Sessions, purpose);
 
         if (datasetType is "trainingtrialdetails" or "triallongtable")
-            return await BuildTrialRows(db, job.ProjectId, pseudonymKey);
+            return XyExportFieldPolicy.ApplyPolicy(
+                await BuildTrialRows(db, job.ProjectId, pseudonymKey), XyExportFieldPolicy.Trials, purpose);
 
         if (datasetType is "scaleresponse" or "scaleresponses" or "scalelongtable")
-            return await BuildScaleResponseRows(db, job.ProjectId, pseudonymKey);
+            return XyExportFieldPolicy.ApplyPolicy(
+                await BuildScaleResponseRows(db, job.ProjectId, pseudonymKey), XyExportFieldPolicy.ScaleResponses, purpose);
 
         if (datasetType is "integrity" or "dataintegrity")
             return await BuildIntegrityRows(db, job.ProjectId);
@@ -165,6 +273,11 @@ public class XyExportJobWorker : IJob
 
     private static async Task<List<Dictionary<string, object>>> BuildParticipantRows(ISqlSugarClient db, long projectId, byte[] pseudonymKey)
     {
+        // 🛡️ 防 OOM：先计数再加载，超过上限 Fail Fast（P2-1：全数据集统一行数熔断）
+        var totalCount = await db.Queryable<XyParticipant>().Where(u => u.ProjectId == projectId).CountAsync();
+        if (totalCount > MaxExportRows)
+            throw new InvalidOperationException($"Participant export row count {totalCount} exceeds the per-job limit {MaxExportRows}. Split the export by time range.");
+
         var rows = await db.Queryable<XyParticipant>()
             .Where(u => u.ProjectId == projectId)
             .OrderBy(u => u.ParticipantNo)
@@ -206,6 +319,11 @@ public class XyExportJobWorker : IJob
 
     private static async Task<List<Dictionary<string, object>>> BuildTrainingSessionRows(ISqlSugarClient db, long projectId, byte[] pseudonymKey)
     {
+        // 🛡️ 防 OOM：先计数再加载，超过上限 Fail Fast（P2-1：全数据集统一行数熔断）
+        var totalCount = await db.Queryable<XyTrainingSession>().Where(u => u.ProjectId == projectId).CountAsync();
+        if (totalCount > MaxExportRows)
+            throw new InvalidOperationException($"Session export row count {totalCount} exceeds the per-job limit {MaxExportRows}. Split the export by time range.");
+
         var rows = await db.Queryable<XyTrainingSession>()
             .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
             .Where((u, p) => u.ProjectId == projectId)
@@ -315,6 +433,14 @@ public class XyExportJobWorker : IJob
 
     private static async Task<List<Dictionary<string, object>>> BuildScaleResponseRows(ISqlSugarClient db, long projectId, byte[] pseudonymKey)
     {
+        // 🛡️ 防 OOM：先计数再加载，超过上限 Fail Fast（P2-1：全数据集统一行数熔断）
+        var totalCount = await db.Queryable<XyScaleResponse>()
+            .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
+            .Where((u, p) => p.ProjectId == projectId)
+            .CountAsync();
+        if (totalCount > MaxExportRows)
+            throw new InvalidOperationException($"Scale response export row count {totalCount} exceeds the per-job limit {MaxExportRows}. Split the export by time range.");
+
         var rows = await db.Queryable<XyScaleResponse>()
             .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
             .Where((u, p) => p.ProjectId == projectId)
@@ -414,10 +540,15 @@ public class XyExportJobWorker : IJob
                 continue;
             }
 
+            // 审阅报告 P2-5：先按 ResponseId 分组一次，避免逐响应全表扫描（复杂度 响应数×答案数 → 一次分组）
+            var answersByResponse = answers
+                .GroupBy(a => a.ResponseId)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.QuestionId, x => (double)x.Score));
+
             var matrix = new List<IReadOnlyList<double>>();
             foreach (var responseId in ids)
             {
-                var byQ = answers.Where(a => a.ResponseId == responseId).ToDictionary(a => a.QuestionId, a => (double)a.Score);
+                if (!answersByResponse.TryGetValue(responseId, out var byQ)) continue;
                 if (questionOrder.Any(q => !byQ.ContainsKey(q))) continue;
                 matrix.Add(questionOrder.Select(q => byQ[q]).ToList());
             }
@@ -532,20 +663,26 @@ public class XyExportJobWorker : IJob
 
     private static async Task<List<Dictionary<string, object>>> BuildIntegrityRows(ISqlSugarClient db, long projectId)
     {
-        var participantIds = await db.Queryable<XyParticipant>()
+        // 审阅报告 P2-5：改为数据库侧 Join/聚合统计，
+        // 不再把全量 Id 列表拉回应用层拼大型 IN (...)（参数过多/查询计划恶化风险）。
+        var participantCount = await db.Queryable<XyParticipant>()
             .Where(u => u.ProjectId == projectId)
-            .Select(u => u.Id)
-            .ToListAsync();
-        var sessionIds = await db.Queryable<XyTrainingSession>()
+            .CountAsync();
+        var sessionCount = await db.Queryable<XyTrainingSession>()
             .Where(u => u.ProjectId == projectId)
-            .Select(u => u.Id)
-            .ToListAsync();
-
-        var participantCount = participantIds.Count;
-        var sessionCount = sessionIds.Count;
-        var trialCount = sessionIds.Count == 0 ? 0 : await db.Queryable<XyTrainingTrial>().Where(u => sessionIds.Contains(u.SessionId)).CountAsync();
-        var validTrialCount = sessionIds.Count == 0 ? 0 : await db.Queryable<XyTrainingTrial>().Where(u => sessionIds.Contains(u.SessionId) && u.IsValidTrial).CountAsync();
-        var scaleResponseCount = participantIds.Count == 0 ? 0 : await db.Queryable<XyScaleResponse>().Where(u => participantIds.Contains(u.ParticipantId)).CountAsync();
+            .CountAsync();
+        var trialCount = await db.Queryable<XyTrainingTrial>()
+            .LeftJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id)
+            .Where((t, s) => s.ProjectId == projectId)
+            .CountAsync();
+        var validTrialCount = await db.Queryable<XyTrainingTrial>()
+            .LeftJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id)
+            .Where((t, s) => s.ProjectId == projectId && t.IsValidTrial)
+            .CountAsync();
+        var scaleResponseCount = await db.Queryable<XyScaleResponse>()
+            .LeftJoin<XyParticipant>((r, p) => r.ParticipantId == p.Id)
+            .Where((r, p) => p.ProjectId == projectId)
+            .CountAsync();
 
         return new List<Dictionary<string, object>>
         {
@@ -564,9 +701,6 @@ public class XyExportJobWorker : IJob
     {
         return values.ToDictionary(u => u.Key, u => u.Value);
     }
-
-    /// <summary>单任务最大导出行数（防 OOM 上限；流式管线改造前的前置熔断）</summary>
-    private const int MaxExportRows = 500_000;
 
     private static string BuildCsv(List<Dictionary<string, object>> rows)
     {
