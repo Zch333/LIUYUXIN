@@ -187,10 +187,25 @@ public static class XyExportFileStore
             return new XyExportDownloadStream(stream, downloadName, CsvContentType);
         }
 
-        // 存量 XYENC2/XYENC1：单消息格式无法流式验签，保留完整缓冲解密
+        // 存量 XYENC2/XYENC1：单消息格式无法流式验签，保留完整缓冲解密。
+        // 审阅报告 review P1-跨轮换兼容：文件头无 KeyId，依次尝试已配置的历史密钥，
+        // 以 GCM 验签成功作为匹配依据（候选仅来自配置，数量受控）。
         var payload = await File.ReadAllBytesAsync(physicalPath, cancellationToken);
-        var plainBytes = XyExportCrypto.Decrypt(payload, XyExportKeyRing.ResolveActiveKey().Key, associatedData);
-        return new XyExportDownloadStream(new MemoryStream(plainBytes, writable: false), downloadName, CsvContentType);
+        CryptographicException? lastAuthError = null;
+        foreach (var candidateKey in XyExportKeyRing.GetDecryptionCandidates())
+        {
+            try
+            {
+                var plainBytes = XyExportCrypto.Decrypt(payload, candidateKey, associatedData);
+                return new XyExportDownloadStream(new MemoryStream(plainBytes, writable: false), downloadName, CsvContentType);
+            }
+            catch (CryptographicException ex)
+            {
+                lastAuthError = ex;
+            }
+        }
+        throw new CryptographicException(
+            "XinYi legacy export file cannot be authenticated with any configured key.", lastAuthError);
     }
 
     /// <summary>读取文件魔数判定格式（仅读文件头，不全量加载）。</summary>
@@ -209,9 +224,11 @@ public static class XyExportFileStore
     private static async Task<byte[]> ReadV3HeaderForKeyLookupAsync(string physicalPath, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(physicalPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+        // 审阅报告 review P0-1：先读 7 字节前缀（MAGIC + KeyIdLen），
+        // 用专用前缀解析器计算头长度，严禁用要求完整头部的 GetV3HeaderSize（必然误判截断）。
         var prefix = new byte[XyExportCrypto.MagicV3.Length + 1];
         await ReadExactHeaderBytesAsync(stream, prefix, cancellationToken);
-        var headerSize = XyExportCrypto.GetV3HeaderSize(prefix);
+        var headerSize = XyExportCrypto.GetV3HeaderSizeFromPrefix(prefix);
         var header = new byte[headerSize];
         prefix.CopyTo(header, 0);
         await ReadExactHeaderBytesAsync(stream, header.AsMemory(prefix.Length), cancellationToken);

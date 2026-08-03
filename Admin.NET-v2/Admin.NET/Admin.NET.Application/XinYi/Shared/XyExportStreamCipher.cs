@@ -44,17 +44,17 @@ public static class XyExportStreamCipher
         int read;
         while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
         {
-            var isFinal = input.Position == input.Length;
-            var frame = XyExportCrypto.EncryptV3Chunk(buffer.AsSpan(0, read), keyMaterial.Key, header, associatedData, chunkIndex++, isFinal);
+            // 审阅报告 review P0-2：数据块一律 isFinal=false。
+            // 终止语义只由"CipherLen=0 的空块 + isFinal=true"表达，
+            // 与解密侧 isFinal := (cipherLength == 0) 严格对齐——
+            // 绝不允许在非空块上置 isFinal（AAD 不一致必然验签失败）。
+            var frame = XyExportCrypto.EncryptV3Chunk(buffer.AsSpan(0, read), keyMaterial.Key, header, associatedData, chunkIndex++, isFinal: false);
             await output.WriteAsync(frame, cancellationToken);
         }
 
-        if (chunkIndex == 0)
-        {
-            // 空明文文件：仅一个 isFinal 空块，保证下载侧总能以验签帧结束
-            var frame = XyExportCrypto.EncryptV3Chunk(ReadOnlySpan<byte>.Empty, keyMaterial.Key, header, associatedData, 0, true);
-            await output.WriteAsync(frame, cancellationToken);
-        }
+        // 无条件追加空终止帧（空文件也适用），保证下载侧总能以验签的末块结束
+        var finalFrame = XyExportCrypto.EncryptV3Chunk(ReadOnlySpan<byte>.Empty, keyMaterial.Key, header, associatedData, chunkIndex, isFinal: true);
+        await output.WriteAsync(finalFrame, cancellationToken);
 
         await output.FlushAsync(cancellationToken);
         output.Flush(flushToDisk: true);

@@ -73,4 +73,25 @@ public static class XyExportPurposeGuard
     /// <summary>判定任务是否允许出现在科研通道（分页/下载）。</summary>
     public static bool IsResearchChannelAllowed(XyExportPurpose storedPurpose, string? datasetType)
         => ResolveEffectivePurpose(storedPurpose, datasetType) == XyExportPurpose.ResearchDeidentified;
+
+    /// <summary>
+    /// 统一校验导出任务用途不变量（审阅报告 review P2）。
+    /// 实体属性可被赋值、字段"不可变"此前仅是约定；Worker 在生成文件前必须再次执行本校验，
+    /// 防止任何异常落库的任务带着矛盾用途组合进入生成链路。
+    /// </summary>
+    public static void ValidateInvariant(XyExportPurpose purpose, XyExportOrigin origin, long? dataRequestId, long? subjectParticipantId, string? datasetType)
+    {
+        if (purpose == XyExportPurpose.ResearchDeidentified)
+        {
+            if (origin != XyExportOrigin.ResearchApplication || dataRequestId != null || subjectParticipantId != null)
+                throw new InvalidOperationException("Invalid research export invariant.");
+            if (!IsAllowedResearchDatasetType(datasetType))
+                throw new InvalidOperationException("Invalid research export dataset type.");
+            return;
+        }
+
+        // SubjectAccessRequest：必须源自已批准的数据请求且主体明确
+        if (origin != XyExportOrigin.DataRequest || !dataRequestId.HasValue || !subjectParticipantId.HasValue)
+            throw new InvalidOperationException("Invalid subject access export invariant.");
+    }
 }

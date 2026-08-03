@@ -78,6 +78,35 @@ public static class XyExportKeyRing
         return ResolveLegacyKey();
     }
 
+    /// <summary>
+    /// 枚举存量 XYENC2/V1 文件的受控解密候选（审阅报告 review P1-跨轮换兼容）。
+    /// XYENC2/V1 文件头无 KeyId，轮换 ActiveKeyId 后旧文件必须用"生成时的密钥"解密：
+    /// 依次尝试活动密钥与 Ring 中其余历史密钥，以 GCM 验签成功作为匹配依据。
+    /// 候选集合仅来自已配置密钥（数量受控、全部可信），不接受外部输入。
+    /// </summary>
+    public static IReadOnlyList<byte[]> GetDecryptionCandidates()
+    {
+        if (!IsKeyRingConfigured())
+            return [ResolveLegacyKey()];
+
+        var activeKeyId = App.Configuration?[ActiveKeyIdConfigurationPath];
+        var candidates = new List<byte[]>();
+        // 活动密钥优先（绝大多数存量文件由最近密钥生成）
+        if (!string.IsNullOrWhiteSpace(activeKeyId))
+            candidates.Add(ResolveRingKey(activeKeyId));
+        foreach (var section in App.Configuration!.GetSection(KeyRingConfigurationPath).GetChildren())
+        {
+            if (string.Equals(section.Key, activeKeyId, StringComparison.Ordinal)) continue;
+            candidates.Add(ResolveRingKey(section.Key));
+        }
+
+        // 去重（同一材料可能被误配到多个 KeyId）
+        return candidates
+            .GroupBy(Convert.ToHexString, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+    }
+
     /// <summary>从 Key Ring 配置节解析指定 KeyId 的密钥（强制 Base64-32）。</summary>
     private static byte[] ResolveRingKey(string keyId)
     {

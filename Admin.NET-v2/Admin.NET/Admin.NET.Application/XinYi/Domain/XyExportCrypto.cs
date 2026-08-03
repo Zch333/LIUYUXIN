@@ -163,6 +163,23 @@ public static class XyExportCrypto
         return [.. MagicV3, (byte)keyIdBytes.Length, .. keyIdBytes, .. noncePrefix];
     }
 
+    /// <summary>
+    /// 从 7 字节前缀（MAGIC + KeyIdLen）计算 XYENC3 文件头总长度。
+    /// 审阅报告 review P0-1：下载侧按 KeyId 查钥前只能先读到前缀，
+    /// 严禁用要求"完整头部"的 GetV3HeaderSize 解析前缀（否则必然误判截断）。
+    /// </summary>
+    public static int GetV3HeaderSizeFromPrefix(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.Length < MagicV3.Length + 1)
+            throw new InvalidOperationException("XinYi export V3 header is truncated.");
+        if (!prefix[..MagicV3.Length].SequenceEqual(MagicV3))
+            throw new InvalidOperationException("XinYi export file is not in XYENC3 format.");
+        var keyIdLength = prefix[MagicV3.Length];
+        if (keyIdLength is < 1 or > V3MaxKeyIdLength)
+            throw new InvalidOperationException("XinYi export V3 key id length is invalid.");
+        return MagicV3.Length + 1 + keyIdLength + V3NoncePrefixSize;
+    }
+
     /// <summary>解析 XYENC3 文件头总长度（含魔数），输入不足或非法时 Fail Fast。</summary>
     public static int GetV3HeaderSize(ReadOnlySpan<byte> payload)
     {

@@ -120,6 +120,10 @@ public class XyExportJobWorker : IJob
                 leaseRenewCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 leaseRenewTask = RunLeaseRenewalLoopAsync(job.Id, workerToken, timeoutCts, leaseRenewCts.Token);
 
+                // 审阅报告 review P2：生成前强制执行用途不变量——
+                // 实体属性可被赋值，"不可变"不能只靠约定；矛盾组合的任务直接走失败处理（Fail Fast）。
+                XyExportPurposeGuard.ValidateInvariant(job.Purpose, job.Origin, job.DataRequestId, job.SubjectParticipantId, job.DatasetType);
+
                 generatedFileUrl = await GenerateExportFile(db, job, attemptId, timeoutCts.Token);
 
                 // 生成结束即停心跳，避免续租与完成态 CAS 竞态
