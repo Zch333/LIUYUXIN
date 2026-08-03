@@ -21,6 +21,12 @@ public partial class ResearchAppService
     public async Task<object> ExportApply(XyExportApplyInput input)
     {
         await EnsureResearchProjectAccess(input.ProjectId);
+
+        // 审阅报告 review-2 P0-1：科研申请数据集类型收敛为封闭枚举白名单，
+        // PersonalData:* 等用途混淆字符串由服务端强制拒绝，不依赖审批者人工识别。
+        if (!XyExportPurposeGuard.IsAllowedResearchDatasetType(input.DatasetType))
+            throw Oops.Oh("不支持的数据集类型：科研导出仅允许封闭枚举内的去标识化数据集");
+
         var activeLock = await _lockRep.AsQueryable()
             .Where(u => u.ProjectId == input.ProjectId && u.IsLocked)
             .OrderByDescending(u => u.CreateTime)
@@ -31,6 +37,8 @@ public partial class ResearchAppService
         {
             ProjectId = input.ProjectId,
             DatasetType = input.DatasetType,
+            Purpose = XyExportPurpose.ResearchDeidentified,
+            Origin = XyExportOrigin.ResearchApplication,
             ApplyReason = $"LockVersion={activeLock.LockVersion}; {input.ApplyReason}",
             Status = XyReviewStatusEnum.Pending
         }).ExecuteReturnEntityAsync();
@@ -50,6 +58,10 @@ public partial class ResearchAppService
         var projectIds = await GetAuthorizedProjectIds();
 
         var page = await _exportRep.AsQueryable()
+            // 审阅报告 review-2 P0-1：科研端仅可见科研用途任务；
+            // 存量 PersonalData:* 任务（Purpose 字段尚未回填）同样强制排除。
+            .Where(u => u.Purpose == XyExportPurpose.ResearchDeidentified &&
+                !u.DatasetType.ToLower().StartsWith(XyExportPurposeGuard.LegacyPersonalDataPrefix))
             .WhereIF(projectIds != null, u => projectIds.Contains(u.ProjectId))
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
             .OrderByDescending(u => u.CreateTime)
@@ -90,9 +102,16 @@ public partial class ResearchAppService
 
         var exportJob = await _exportRep.GetByIdAsync(id) ?? throw Oops.Oh("导出任务不存在");
         await EnsureResearchProjectAccess(exportJob.ProjectId);
+
+        // 审阅报告 review-2 P0-1：对象级授权——个人数据访问请求文件严禁经科研通道下载，
+        // 无论任务状态与项目权限如何（兼容存量 Purpose 未回填的前缀任务）。
+        if (!XyExportPurposeGuard.IsResearchChannelAllowed(exportJob.Purpose, exportJob.DatasetType))
+            throw Oops.Oh("该导出文件不属于科研导出通道，不能下载");
         AssertExportDownloadable(exportJob);
 
-        var download = await ReadExportForDownload(exportJob);
+        // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
+        var requestAborted = App.HttpContext?.RequestAborted ?? CancellationToken.None;
+        var download = await ReadExportForDownload(exportJob, requestAborted);
 
         await _downloadLogRep.InsertAsync(new XyExportDownloadLog
         {
@@ -105,7 +124,8 @@ public partial class ResearchAppService
 
         await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端下载导出文件：ExportJobId={0}", id));
 
-        return new FileContentResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
+        // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
+        return new FileStreamResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
     }
 
     /// <summary>
@@ -119,17 +139,22 @@ public partial class ResearchAppService
             throw Oops.Oh("导出文件已过期，请重新申请");
     }
 
-    private static async Task<XyExportDownloadFile> ReadExportForDownload(XyExportJob exportJob)
+    private static async Task<XyExportDownloadStream> ReadExportForDownload(XyExportJob exportJob, CancellationToken cancellationToken)
     {
         try
         {
-            // XYENC2 必须用写入时的同一 AAD 验签；XYENC1 遗留文件由解密层忽略 AAD
-            return await XyExportFileStore.ReadForDownloadAsync(
-                exportJob.FileUrl, CancellationToken.None, XyExportJobWorker.BuildAssociatedData(exportJob));
+            // XYENC3/XYENC2 必须用写入时的同一 AAD 验签；XYENC1 遗留文件由解密层忽略 AAD。
+            // XYENC3 先全量验签（pre-verify）再返回流式解密句柄，保证"验签成功才记下载审计"的语义不变。
+            return await XyExportFileStore.OpenVerifiedDownloadAsync(
+                exportJob.FileUrl, cancellationToken, XyExportJobWorker.BuildAssociatedData(exportJob));
         }
         catch (FileNotFoundException)
         {
             throw Oops.Oh("导出文件不存在或已清理，请重新申请");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception)
         {

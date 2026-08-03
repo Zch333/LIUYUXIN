@@ -21,6 +21,34 @@ public class XyExportJob : EntityBaseTenantOrgDel
     public string DatasetType { get; set; }
 
     /// <summary>
+    /// 导出法律处理目的（审阅报告 P0-1：用途隔离）。
+    /// ResearchDeidentified=科研去标识化导出；SubjectAccessRequest=数据主体个人数据副本。
+    /// 创建后不可变，科研通道强制仅允许 ResearchDeidentified。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "导出用途")]
+    public XyExportPurpose Purpose { get; set; } = XyExportPurpose.ResearchDeidentified;
+
+    /// <summary>
+    /// 导出任务来源（审阅报告 P0-1）：ResearchApplication=科研申请；DataRequest=数据主体请求内部创建。
+    /// 创建后不可变。SubjectAccessRequest 任务必须 Origin=DataRequest 且 DataRequestId/SubjectParticipantId 非空。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "导出任务来源")]
+    public XyExportOrigin Origin { get; set; } = XyExportOrigin.ResearchApplication;
+
+    /// <summary>
+    /// 来源为数据主体请求时的 xy_data_request 主键（审批证据链关联）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "数据申请Id", IsNullable = true)]
+    public long? DataRequestId { get; set; }
+
+    /// <summary>
+    /// 数据主体访问请求的目标被试 Id（仅 SubjectAccessRequest 任务有值）。
+    /// 取代 DatasetType 字符串前缀中的内嵌 Id。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "数据主体被试Id", IsNullable = true)]
+    public long? SubjectParticipantId { get; set; }
+
+    /// <summary>
     /// 申请导出人员填写的合理使用说明和科研项目目的
     /// </summary>
     [SugarColumn(ColumnDescription = "申请原因", Length = 512)]

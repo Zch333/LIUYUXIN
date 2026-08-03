@@ -209,7 +209,9 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         await EnsureComplianceProjectAccess(exportJob.ProjectId);
         AssertExportDownloadable(exportJob);
 
-        var download = await ReadExportForDownload(exportJob);
+        // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
+        var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
+        var download = await ReadExportForDownload(exportJob, requestAborted);
 
         await _downloadLogRep.InsertAsync(new XyExportDownloadLog
         {
@@ -220,7 +222,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         });
         await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
 
-        return new FileContentResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
+        // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
+        return new FileStreamResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
     }
 
     [HttpPost("download-log/page"), DisplayName("心忆轻训下载日志分页")]
@@ -407,10 +410,16 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         switch (request.RequestType)
         {
             case XyDataRequestTypeEnum.Export:
+                // 审阅报告 review-2 P0-1：个人数据任务只能由已批准的数据请求内部创建，
+                // 用途/来源/主体不可变字段显式落库，不再依赖 DatasetType 字符串前缀表达法律目的。
                 await _exportRep.InsertAsync(new XyExportJob
                 {
                     ProjectId = participant.ProjectId,
                     DatasetType = $"PersonalData:{participant.Id}",
+                    Purpose = XyExportPurpose.SubjectAccessRequest,
+                    Origin = XyExportOrigin.DataRequest,
+                    DataRequestId = request.Id,
+                    SubjectParticipantId = participant.Id,
                     ApplyReason = $"个人数据导出申请 RequestId={request.Id}; Remark={remark}",
                     Status = XyReviewStatusEnum.Approved
                 });
@@ -566,17 +575,22 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             throw Oops.Oh("导出文件已过期，请重新申请");
     }
 
-    private static async Task<XyExportDownloadFile> ReadExportForDownload(XyExportJob exportJob)
+    private static async Task<XyExportDownloadStream> ReadExportForDownload(XyExportJob exportJob, CancellationToken cancellationToken)
     {
         try
         {
-            // XYENC2 必须用写入时的同一 AAD 验签；XYENC1 遗留文件由解密层忽略 AAD
-            return await XyExportFileStore.ReadForDownloadAsync(
-                exportJob.FileUrl, CancellationToken.None, XyExportJobWorker.BuildAssociatedData(exportJob));
+            // XYENC3/XYENC2 必须用写入时的同一 AAD 验签；XYENC1 遗留文件由解密层忽略 AAD。
+            // XYENC3 先全量验签（pre-verify）再返回流式解密句柄，保证"验签成功才记下载审计"的语义不变。
+            return await XyExportFileStore.OpenVerifiedDownloadAsync(
+                exportJob.FileUrl, cancellationToken, XyExportJobWorker.BuildAssociatedData(exportJob));
         }
         catch (FileNotFoundException)
         {
             throw Oops.Oh("导出文件不存在或已清理，请重新申请");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception)
         {
