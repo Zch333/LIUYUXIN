@@ -601,3 +601,26 @@ public enum XySessionStatusEnum
     [Description("已中断")]
     Interrupted = 3
 }
+
+/// <summary>
+/// 导出文件下载审计终态。
+/// 🧠 业务含义（审阅报告 P0-2：下载审计语义）：
+/// "验签解密通过"只代表下载"开始"，不代表文件完整到达调用方。
+/// Started（验签通过、流开始下发）→ Completed（流读到 EOF 后正常关闭）
+/// 或 Aborted（客户端断连/取消/传输中断，未读到 EOF 即关闭）。
+/// 终态由服务端下载追踪流在流关闭时回写，客户端无法伪造。
+/// </summary>
+public enum XyExportDownloadStatusEnum
+{
+    /// <summary>已开始：验签解密通过，下载流已建立，等待传输终结</summary>
+    [Description("已开始")]
+    Started = 0,
+
+    /// <summary>已完成：下载流读到 EOF 并正常关闭，文件完整下发</summary>
+    [Description("已完成")]
+    Completed = 1,
+
+    /// <summary>已中止：未读到 EOF 流即关闭（客户端断连/取消/传输中断）</summary>
+    [Description("已中止")]
+    Aborted = 2
+}

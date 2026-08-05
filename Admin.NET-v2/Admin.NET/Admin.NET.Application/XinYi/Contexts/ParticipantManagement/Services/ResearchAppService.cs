@@ -4,6 +4,7 @@ using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
 using Mapster;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Admin.NET.Application;
@@ -84,6 +85,10 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyConsentRecord> _consentRecordRep;
     /// <summary>权限守卫安全组件，提供用户角色和访问控制判定</summary>
     private readonly XyAccessGuard _accessGuard;
+    /// <summary>DI 作用域工厂：下载审计终态在 Action 返回后由追踪流独立作用域回写（P0-2）</summary>
+    private readonly IServiceScopeFactory _scopeFactory;
+    /// <summary>日志组件</summary>
+    private readonly ILogger<ResearchAppService> _logger;
 
     /// <summary>
     /// 构造函数 —— 装配各项仓储与守卫依赖，由 Furion DI 注入。
@@ -106,7 +111,9 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyHrvRecord> hrvRep,
         SqlSugarRepository<XyConsentTemplate> consentTemplateRep,
         SqlSugarRepository<XyConsentRecord> consentRecordRep,
-        XyAccessGuard accessGuard)
+        XyAccessGuard accessGuard,
+        IServiceScopeFactory scopeFactory,
+        ILogger<ResearchAppService> logger)
     {
         _projectRep = projectRep;
         _projectMemberRep = projectMemberRep;
@@ -126,6 +133,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         _consentTemplateRep = consentTemplateRep;
         _consentRecordRep = consentRecordRep;
         _accessGuard = accessGuard;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
     }
 
     // ---- 以下为跨能力共享方法 ----

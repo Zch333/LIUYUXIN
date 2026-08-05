@@ -21,20 +21,24 @@ public static class XyExportStreamCipher
     private const int IoBufferSize = 81920;
 
     /// <summary>
-    /// 将明文文件流式加密为 XYENC3 密文文件（头 + 逐块帧 + 空明文末块）。
-    /// 任一块加密/写入失败即抛出，调用方负责清理半成品文件。
+    /// 将明文 CSV 临时文件分块加密为 XYENC3 密文文件（覆盖写入目标临时路径）。
     /// </summary>
-    /// <param name="plainPath">明文临时文件路径</param>
-    /// <param name="cipherPath">密文临时文件路径（FileMode.CreateNew，绝不覆盖既有文件）</param>
-    /// <param name="keyMaterial">活动密钥（KeyId 写入文件头）</param>
-    /// <param name="associatedData">任务级 AAD（导出任务上下文）</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    public static async Task EncryptFileToV3Async(
-        string plainPath, string cipherPath, XyExportKeyMaterial keyMaterial, byte[]? associatedData, CancellationToken cancellationToken)
+    public static async Task EncryptFileToV3Async(string plainPath, string cipherPath, XyExportKeyMaterial keyMaterial, byte[]? associatedData, CancellationToken cancellationToken)
     {
-        var header = XyExportCrypto.BuildV3Header(keyMaterial.KeyId, RandomNumberGenerator.GetBytes(XyExportCrypto.V3NoncePrefixSize));
-
         await using var input = new FileStream(plainPath, FileMode.Open, FileAccess.Read, FileShare.None, IoBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await EncryptStreamToV3Async(input, cipherPath, keyMaterial, associatedData, cancellationToken);
+    }
+
+    /// <summary>
+    /// 从任意明源流分块加密为 XYENC3 密文文件（审阅报告 review P0-3）。
+    /// 导出管道形态：CSV 生产者 → 有界内存管道 → 本方法 → 密文临时文件，
+    /// 明文全程不落盘，主机崩溃也不会残留明文临时文件。
+    /// </summary>
+    public static async Task EncryptStreamToV3Async(Stream plaintext, string cipherPath, XyExportKeyMaterial keyMaterial, byte[]? associatedData, CancellationToken cancellationToken)
+    {
+        var noncePrefix = RandomNumberGenerator.GetBytes(XyExportCrypto.V3NoncePrefixSize);
+        var header = XyExportCrypto.BuildV3Header(keyMaterial.KeyId, noncePrefix);
+
         await using var output = new FileStream(cipherPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, IoBufferSize, FileOptions.Asynchronous | FileOptions.WriteThrough);
 
         await output.WriteAsync(header, cancellationToken);
@@ -42,7 +46,7 @@ public static class XyExportStreamCipher
         var buffer = new byte[EncryptChunkPlainBytes];
         long chunkIndex = 0;
         int read;
-        while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+        while ((read = await plaintext.ReadAsync(buffer, cancellationToken)) > 0)
         {
             // 审阅报告 review P0-2：数据块一律 isFinal=false。
             // 终止语义只由"CipherLen=0 的空块 + isFinal=true"表达，
@@ -52,7 +56,7 @@ public static class XyExportStreamCipher
             await output.WriteAsync(frame, cancellationToken);
         }
 
-        // 无条件追加空终止帧（空文件也适用），保证下载侧总能以验签的末块结束
+        // 无条件追加空终止帧（空明文也适用），保证下载侧总能以验签的末块结束
         var finalFrame = XyExportCrypto.EncryptV3Chunk(ReadOnlySpan<byte>.Empty, keyMaterial.Key, header, associatedData, chunkIndex, isFinal: true);
         await output.WriteAsync(finalFrame, cancellationToken);
 

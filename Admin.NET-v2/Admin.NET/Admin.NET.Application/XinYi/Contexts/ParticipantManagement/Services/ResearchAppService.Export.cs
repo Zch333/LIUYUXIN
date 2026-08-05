@@ -74,9 +74,21 @@ public partial class ResearchAppService
                 Status = u.Status,
                 ExpireTime = u.ExpireTime,
                 FileUrl = string.IsNullOrWhiteSpace(u.FileUrl) ? null : "ready",
-                CreateTime = u.CreateTime
+                CreateTime = u.CreateTime,
+                Purpose = u.Purpose,
+                ReviewUserId = u.ReviewUserId,
+                ReviewTime = u.ReviewTime,
+                ReviewRemark = u.ReviewRemark
             })
             .ToPagedListAsync(input.Page, input.PageSize);
+
+        // 审阅报告 P1-5：可下载状态由服务端权威裁决（完成态 + 文件就绪 + 未过期），
+        // 前端不再自行用状态码+文件字段拼凑（与 AssertExportDownloadable 语义保持一致）。
+        var now = DateTime.Now;
+        foreach (var item in page.Items)
+            item.CanDownload = item.Status == XyReviewStatusEnum.Completed
+                && !string.IsNullOrWhiteSpace(item.FileUrl)
+                && (item.ExpireTime == null || item.ExpireTime > now);
 
         await WriteAudit("ResearchExportRead", input.ProjectId, string.Format("科研导出任务读取：Page={0}, PageSize={1}", input.Page, input.PageSize));
         return page;
@@ -113,19 +125,23 @@ public partial class ResearchAppService
         var requestAborted = App.HttpContext?.RequestAborted ?? CancellationToken.None;
         var download = await ReadExportForDownload(exportJob, requestAborted);
 
-        await _downloadLogRep.InsertAsync(new XyExportDownloadLog
+        // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
+        // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
+        var downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
         {
             ExportJobId = id,
             DownloadUserId = _accessGuard.UserId,
             DownloadTime = DateTime.Now,
             // 审阅报告 P1-5：只读 ForwardedHeaders 中间件处理后的 RemoteIpAddress，不信原始 XFF 头
-            IpAddress = App.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty
-        });
+            IpAddress = App.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+            Status = XyExportDownloadStatusEnum.Started
+        }).ExecuteReturnEntityAsync();
 
         await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端下载导出文件：ExportJobId={0}", id));
 
         // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
-        return new FileStreamResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
+        var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
+        return new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
     }
 
     /// <summary>

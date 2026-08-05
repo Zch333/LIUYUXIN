@@ -22,6 +22,8 @@
 			<el-table-column label="文件" min-width="220" show-overflow-tooltip>
 				<template #default="{ row }">{{ row.fileUrl ? '文件已生成' : '-' }}</template>
 			</el-table-column>
+			<el-table-column prop="reviewTime" label="审批时间" min-width="170" />
+			<el-table-column prop="reviewRemark" label="审批意见" min-width="180" show-overflow-tooltip />
 			<el-table-column label="操作" width="220" fixed="right">
 				<template #default="{ row }">
 					<el-button link type="primary" v-auth="'xinyi:compliance:export-approve'" @click="approve(row, true)">通过</el-button>
@@ -74,7 +76,8 @@ const approve = async (row: XinyiRecord, approved: boolean) => {
 	await load();
 };
 const isCompleted = (status: unknown) => Number(status) === 4 || status === 'Completed';
-const canDownload = (row: XinyiRecord) => isCompleted(row.status) && !!row.fileUrl;
+// 审阅报告 P1-5：优先消费服务端权威 canDownload（完成态+文件就绪+未过期），缺失时回退本地判定
+const canDownload = (row: XinyiRecord) => (row.canDownload !== undefined ? !!row.canDownload : isCompleted(row.status) && !!row.fileUrl);
 const statusText = (status: unknown) =>
 	({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '生成中', 4: '已完成', 5: '已关闭' })[Number(status)] ?? status;
 const statusTag = (status: unknown) => {

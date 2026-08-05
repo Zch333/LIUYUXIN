@@ -293,26 +293,26 @@ public class XyExportJobWorker : IJob
             relativeDirectory,
             fileName,
             activeKey,
-            (plainTempPath, ct) => WriteDatasetCsvAsync(plainTempPath, rows, job, watermarkKey, ct),
+            (plainOutput, ct) => WriteDatasetCsvAsync(plainOutput, rows, job, watermarkKey, ct),
             stoppingToken,
             BuildAssociatedData(job));
     }
 
     /// <summary>
-    /// 流式写入 CSV 明文临时文件：逐行编码落盘，累计字节数实时熔断（P1-OOM），全程可取消。
+    /// 流式写入 CSV 明文到加密管道：逐行编码写入，累计字节数实时熔断（P1-OOM），全程可取消。
+    /// 审阅报告 review P0：明文仅经过有界内存管道直接流入分块加密器，全程不落盘，
+    /// 杜绝明文临时文件残留/被备份/被其他进程读取的窗口。
     /// 水印 HMAC 用 IncrementalHash 随写入增量计算——与 XyPseudonym.ComputeWatermark
     /// 对同一 UTF-8 字节序列的 HMAC-SHA256 语义一致（BOM 不参与签名）。
     /// </summary>
     private static async Task WriteDatasetCsvAsync(
-        string plainTempPath, List<Dictionary<string, object>> rows, XyExportJob job, byte[] watermarkKey, CancellationToken cancellationToken)
+        Stream plainOutput, List<Dictionary<string, object>> rows, XyExportJob job, byte[] watermarkKey, CancellationToken cancellationToken)
     {
         var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var plainBytes = 0L;
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, watermarkKey);
 
-        await using var stream = new FileStream(
-            plainTempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, FileOptions.Asynchronous);
-        await stream.WriteAsync(XyExportFileStore.CsvBom, cancellationToken);
+        await plainOutput.WriteAsync(XyExportFileStore.CsvBom, cancellationToken);
 
         async Task WriteLineAsync(string line, bool signed)
         {
@@ -322,7 +322,7 @@ public class XyExportJobWorker : IJob
             if (plainBytes > MaxExportPlainBytes)
                 throw new InvalidOperationException(
                     $"Export plain payload exceeds the per-job limit {MaxExportPlainBytes} bytes. Split the export by time range.");
-            await stream.WriteAsync(bytes, cancellationToken);
+            await plainOutput.WriteAsync(bytes, cancellationToken);
         }
 
         if (rows.Count == 0)
@@ -349,7 +349,7 @@ public class XyExportJobWorker : IJob
         foreach (var line in BuildWatermarkLines(job, watermarkHash))
             await WriteLineAsync(line, signed: false);
 
-        await stream.FlushAsync(cancellationToken);
+        await plainOutput.FlushAsync(cancellationToken);
     }
 
     /// <summary>
@@ -718,6 +718,7 @@ public class XyExportJobWorker : IJob
                 u.IsMinor,
                 u.ConsentStatus,
                 u.GuardianConsentStatus,
+                u.RctGroupId,
                 u.RiskLevel,
                 u.Status
             })
@@ -738,9 +739,40 @@ public class XyExportJobWorker : IJob
                 ("IsMinor", participant.IsMinor),
                 ("ConsentStatus", participant.ConsentStatus),
                 ("GuardianConsentStatus", participant.GuardianConsentStatus),
+                ("RctGroupId", participant.RctGroupId.HasValue ? participant.RctGroupId.Value : (object)string.Empty),
                 ("RiskLevel", participant.RiskLevel),
                 ("Status", participant.Status))
         };
+
+        // 审阅报告 P1-2：数据主体访问副本必须覆盖主体本人的全部个人数据目录——
+        // 知情同意签署链、监护人授权、Trial 明细、量表题项答案、HRV 生理记录。
+        // 内部处置记录（如教师风险处理备注）非主体本人提交数据，不属于 SAR 副本范围。
+        // 单主体数据天然有界，无需行数熔断。
+
+        var consentRecords = await db.Queryable<XyConsentRecord>()
+            .Where(u => u.ParticipantId == participantId)
+            .OrderByDescending(u => u.SignedTime)
+            .Select(u => new { u.Id, u.TemplateVersion, u.Status, u.SignedTime, u.SignatureHash })
+            .ToListAsync(cancellationToken);
+        rows.AddRange(consentRecords.Select(u => Row(
+            ("RecordType", "ConsentRecord"),
+            ("ConsentRecordId", u.Id),
+            ("ParticipantId", participantId),
+            ("TemplateVersion", u.TemplateVersion),
+            ("Status", u.Status),
+            ("SignedTime", u.SignedTime),
+            ("SignatureHash", u.SignatureHash))));
+
+        var guardianConsents = await db.Queryable<XyGuardianConsent>()
+            .Where(u => u.ParticipantId == participantId)
+            .Select(u => new { u.Id, u.GuardianName, u.Status })
+            .ToListAsync(cancellationToken);
+        rows.AddRange(guardianConsents.Select(u => Row(
+            ("RecordType", "GuardianConsent"),
+            ("GuardianConsentId", u.Id),
+            ("ParticipantId", participantId),
+            ("GuardianName", u.GuardianName),
+            ("Status", u.Status))));
 
         var sessions = await db.Queryable<XyTrainingSession>()
             .Where(u => u.ProjectId == projectId && u.ParticipantId == participantId)
@@ -799,6 +831,102 @@ public class XyExportJobWorker : IJob
             ("SourceType", u.SourceType),
             ("SourceId", u.SourceId),
             ("CreateTime", u.CreateTime))));
+
+        // Trial 明细：主体本人在本项目内产生的全部逐题作答行为数据
+        var trials = await db.Queryable<XyTrainingTrial>()
+            .LeftJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id)
+            .Where((t, s) => s.ProjectId == projectId && t.ParticipantId == participantId)
+            .OrderBy((t, s) => t.SessionId)
+            .OrderBy((t, s) => t.TrialIndex)
+            .Select((t, s) => new
+            {
+                t.Id,
+                t.SessionId,
+                t.TaskId,
+                t.TrialIndex,
+                t.TrialType,
+                t.StimulusId,
+                t.DifficultyLevel,
+                t.StimulusType,
+                t.ScheduledShowTime,
+                t.ActualShowTime,
+                t.TimingErrorMs,
+                t.ResponseTime,
+                t.ReactionTimeMs,
+                t.IsCorrect,
+                t.IsTimeout,
+                t.IsValidTrial,
+                t.InvalidReason
+            })
+            .ToListAsync(cancellationToken);
+        rows.AddRange(trials.Select(u => Row(
+            ("RecordType", "TrainingTrial"),
+            ("TrialId", u.Id),
+            ("SessionId", u.SessionId),
+            ("ParticipantId", participantId),
+            ("TaskId", u.TaskId),
+            ("TrialIndex", u.TrialIndex),
+            ("TrialType", u.TrialType),
+            ("StimulusId", u.StimulusId),
+            ("DifficultyLevel", u.DifficultyLevel),
+            ("StimulusType", u.StimulusType),
+            ("ScheduledShowTime", u.ScheduledShowTime),
+            ("ActualShowTime", u.ActualShowTime),
+            ("TimingErrorMs", u.TimingErrorMs),
+            ("ResponseTime", u.ResponseTime),
+            ("ReactionTimeMs", u.ReactionTimeMs),
+            ("IsCorrect", u.IsCorrect),
+            ("IsTimeout", u.IsTimeout),
+            ("IsValidTrial", u.IsValidTrial),
+            ("InvalidReason", u.InvalidReason))));
+
+        // 量表题项答案：主体本人逐题作答明细（经答卷关联）
+        var answers = await db.Queryable<XyScaleAnswer>()
+            .LeftJoin<XyScaleResponse>((a, r) => a.ResponseId == r.Id)
+            .Where((a, r) => r.ParticipantId == participantId)
+            .Select((a, r) => new { a.Id, a.ResponseId, a.QuestionId, a.Score })
+            .ToListAsync(cancellationToken);
+        rows.AddRange(answers.Select(u => Row(
+            ("RecordType", "ScaleAnswer"),
+            ("ScaleAnswerId", u.Id),
+            ("ResponseId", u.ResponseId),
+            ("ParticipantId", participantId),
+            ("QuestionId", u.QuestionId),
+            ("Score", u.Score))));
+
+        // HRV 生理记录：主体本人的心率变异性采集数据（含训练期与静息态）
+        var hrvRecords = await db.Queryable<XyHrvRecord>()
+            .Where(u => u.ProjectId == projectId && u.ParticipantId == participantId)
+            .OrderByDescending(u => u.CaptureTime)
+            .Select(u => new
+            {
+                u.Id,
+                u.SessionId,
+                u.Phase,
+                u.MeanHr,
+                u.Sdnn,
+                u.Rmssd,
+                u.Pnn50,
+                u.ArtifactRatio,
+                u.SampleCount,
+                u.CaptureSource,
+                u.CaptureTime
+            })
+            .ToListAsync(cancellationToken);
+        rows.AddRange(hrvRecords.Select(u => Row(
+            ("RecordType", "HrvRecord"),
+            ("HrvRecordId", u.Id),
+            ("SessionId", u.SessionId.HasValue ? u.SessionId.Value : (object)string.Empty),
+            ("ParticipantId", participantId),
+            ("Phase", u.Phase),
+            ("MeanHr", u.MeanHr),
+            ("Sdnn", u.Sdnn),
+            ("Rmssd", u.Rmssd),
+            ("Pnn50", u.Pnn50),
+            ("ArtifactRatio", u.ArtifactRatio.HasValue ? u.ArtifactRatio.Value : (object)string.Empty),
+            ("SampleCount", u.SampleCount),
+            ("CaptureSource", u.CaptureSource),
+            ("CaptureTime", u.CaptureTime))));
 
         return rows;
     }

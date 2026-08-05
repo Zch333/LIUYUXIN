@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -77,18 +78,11 @@ public static class XyExportFileStore
         string relativeDirectory,
         string fileNameWithoutEncryptionSuffix,
         XyExportKeyMaterial keyMaterial,
-        Func<string, CancellationToken, Task> writePlainAsync,
+        Func<Stream, CancellationToken, Task> writePlainAsync,
         CancellationToken cancellationToken,
         byte[]? associatedData = null)
     {
-        // 参数校验：Fail Fast 原则
-        if (string.IsNullOrWhiteSpace(relativeDirectory))
-            throw new InvalidOperationException("Export relative directory is required.");
-        if (string.IsNullOrWhiteSpace(fileNameWithoutEncryptionSuffix))
-            throw new InvalidOperationException("Export file name is required.");
         ArgumentNullException.ThrowIfNull(writePlainAsync);
-
-        // 路径安全性校验：防止路径穿越攻击
         var normalizedDirectory = NormalizeRelativePath(relativeDirectory);
         var safeFileName = Path.GetFileName(fileNameWithoutEncryptionSuffix);
         if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName.Contains(".."))
@@ -101,30 +95,62 @@ public static class XyExportFileStore
             ? safeFileName
             : $"{safeFileName}{EncryptionSuffix}";
         var physicalPath = Path.Combine(physicalDirectory, encryptedFileName);
+        var cipherTempPath = Path.Combine(physicalDirectory, $"{Path.GetFileNameWithoutExtension(encryptedFileName)}.{Guid.NewGuid():N}.cipher.tmp");
 
-        var plainTempPath = $"{physicalPath}.{Guid.NewGuid():N}.plain.tmp";
-        var cipherTempPath = $"{physicalPath}.{Guid.NewGuid():N}.tmp";
+        var pipe = new Pipe(new PipeOptions(
+            pauseWriterThreshold: 4 * 1024 * 1024,
+            resumeWriterThreshold: 2 * 1024 * 1024,
+            useSynchronizationContext: false));
+
+        var producer = Task.Run(async () =>
+        {
+            Exception? producerError = null;
+            try
+            {
+                // 明文仅写入有界内存管道（背压限制内存峰值）
+                await writePlainAsync(pipe.Writer.AsStream(leaveOpen: true), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                producerError = ex;
+                throw;
+            }
+            finally
+            {
+                await pipe.Writer.CompleteAsync(producerError);
+            }
+        }, cancellationToken);
+
+        var consumer = Task.Run(async () =>
+        {
+            Exception? consumerError = null;
+            try
+            {
+                await XyExportStreamCipher.EncryptStreamToV3Async(pipe.Reader.AsStream(leaveOpen: true), cipherTempPath, keyMaterial, associatedData, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                consumerError = ex;
+                throw;
+            }
+            finally
+            {
+                await pipe.Reader.CompleteAsync(consumerError);
+            }
+        }, cancellationToken);
+
         try
         {
-            await writePlainAsync(plainTempPath, cancellationToken);
-            await XyExportStreamCipher.EncryptFileToV3Async(plainTempPath, cipherTempPath, keyMaterial, associatedData, cancellationToken);
-
-            // 审阅报告 review-2 P1-文件竞争：文件名携带 AttemptId 已保证唯一，
-            // 发布仍禁止覆盖——宁可失败重试，绝不静默覆盖其他执行实例的产物。
+            await Task.WhenAll(producer, consumer);
+            // 目标路径以 AttemptId 唯一，禁止覆盖发布
             File.Move(cipherTempPath, physicalPath, overwrite: false);
+            return Path.Combine(normalizedDirectory, encryptedFileName).Replace('\\', '/');
         }
         catch
         {
-            TryDeleteTemp(cipherTempPath);
+            DeleteIfExists(cipherTempPath);
             throw;
         }
-        finally
-        {
-            // 明文临时文件无论成败都必须擦除（磁盘上不允许残留未加密个人数据）
-            TryDeleteTemp(plainTempPath);
-        }
-
-        return Path.Combine(normalizedDirectory, encryptedFileName).Replace('\\', '/');
     }
 
     /// <summary>尽力清理临时文件；清理失败不遮蔽主异常。</summary>
@@ -354,8 +380,13 @@ public static class XyExportFileStore
     /// </summary>
     private static void EnsureUnderExportRoot(string fullPath)
     {
-        var fullRoot = Path.GetFullPath(GetExportRoot());
-        if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+        var root = Path.GetFullPath(GetExportRoot());
+        var candidate = Path.GetFullPath(fullPath);
+        var relative = Path.GetRelativePath(root, candidate);
+        var escapesRoot = relative == ".."
+            || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+            || Path.IsPathRooted(relative);
+        if (escapesRoot)
             throw new InvalidOperationException("Export file path escapes private export root.");
     }
 

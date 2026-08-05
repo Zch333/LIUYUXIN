@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace Admin.NET.Application;
 
@@ -33,6 +34,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyGuardianConsent> _guardianConsentRep;
     private readonly SqlSugarRepository<XyRiskAlert> _riskAlertRep;
     private readonly SqlSugarRepository<XyDataLock> _dataLockRep;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<ComplianceAppService> _logger;
 
     public ComplianceAppService(
         UserManager userManager,
@@ -50,7 +53,9 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyConsentRecord> consentRecordRep,
         SqlSugarRepository<XyGuardianConsent> guardianConsentRep,
         SqlSugarRepository<XyRiskAlert> riskAlertRep,
-        SqlSugarRepository<XyDataLock> dataLockRep)
+        SqlSugarRepository<XyDataLock> dataLockRep,
+        IServiceScopeFactory scopeFactory,
+        ILogger<ComplianceAppService> logger)
     {
         _userManager = userManager;
         _accessGuard = accessGuard;
@@ -68,6 +73,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         _guardianConsentRep = guardianConsentRep;
         _riskAlertRep = riskAlertRep;
         _dataLockRep = dataLockRep;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
     }
 
     // ============================================================================
@@ -155,9 +162,21 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                 Status = u.Status,
                 ExpireTime = u.ExpireTime,
                 FileUrl = string.IsNullOrWhiteSpace(u.FileUrl) ? null : "ready",
-                CreateTime = u.CreateTime
+                CreateTime = u.CreateTime,
+                Purpose = u.Purpose,
+                ReviewUserId = u.ReviewUserId,
+                ReviewTime = u.ReviewTime,
+                ReviewRemark = u.ReviewRemark
             })
             .ToPagedListAsync(input.Page, input.PageSize);
+
+        // 审阅报告 P1-5：可下载状态由服务端权威裁决（完成态 + 文件就绪 + 未过期），
+        // 前端不再自行用状态码+文件字段拼凑（与 AssertExportDownloadable 语义保持一致）。
+        var now = DateTime.Now;
+        foreach (var item in page.Items)
+            item.CanDownload = item.Status == XyReviewStatusEnum.Completed
+                && !string.IsNullOrWhiteSpace(item.FileUrl)
+                && (item.ExpireTime == null || item.ExpireTime > now);
 
         await WriteComplianceAudit("ComplianceExportRead", null, input.ProjectId, $"合规导出申请分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
@@ -213,17 +232,21 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
         var download = await ReadExportForDownload(exportJob, requestAborted);
 
-        await _downloadLogRep.InsertAsync(new XyExportDownloadLog
+        // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
+        // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
+        var downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
         {
             ExportJobId = id,
             DownloadUserId = _userManager.UserId,
             DownloadTime = DateTime.Now,
-            IpAddress = ResolveClientIp()
-        });
+            IpAddress = ResolveClientIp(),
+            Status = XyExportDownloadStatusEnum.Started
+        }).ExecuteReturnEntityAsync();
         await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
 
         // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
-        return new FileStreamResult(download.Content, download.ContentType) { FileDownloadName = download.FileName };
+        var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
+        return new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
     }
 
     [HttpPost("download-log/page"), DisplayName("心忆轻训下载日志分页")]
@@ -242,7 +265,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                 ExportJobId = u.ExportJobId,
                 DownloadUserId = u.DownloadUserId,
                 DownloadTime = u.DownloadTime,
-                IpAddress = u.IpAddress
+                IpAddress = u.IpAddress,
+                Status = u.Status,
+                CompletedTime = u.CompletedTime,
+                TransferredBytes = u.TransferredBytes
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 

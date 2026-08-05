@@ -59,8 +59,12 @@ public class Startup : AppStartup
                 OnMessageReceived = context =>
                 {
                     var httpContext = context.HttpContext;
-                    // 若请求 Url 包含 token 参数，则设置 Token 值
-                    if (httpContext.Request.Query.ContainsKey("token"))
+                    // 审阅报告 P1-3：查询串令牌仅放行 SignalR Hub 路径（如 /hubs/onlineUser）。
+                    // 浏览器 WebSocket 无法自定义 Authorization 头，只能经查询串携带；
+                    // 普通 API 一律要求 Authorization 头——URL 会被访问日志、代理、Referer 记录，
+                    // 全路径放行等于把长期有效的 JWT 持久化到各处日志中。
+                    if (httpContext.Request.Path.StartsWithSegments("/hubs", StringComparison.OrdinalIgnoreCase) &&
+                        httpContext.Request.Query.ContainsKey("token"))
                         context.Token = httpContext.Request.Query["token"];
                     return Task.CompletedTask;
                 }

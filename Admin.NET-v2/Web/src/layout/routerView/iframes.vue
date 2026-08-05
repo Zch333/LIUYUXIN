@@ -9,7 +9,7 @@
             >
 				<transition-group :name="name">
 					<iframe
-						:src="`${v.meta.isLink}${v.meta.isLink.indexOf('?') > 0 ? '&' : '?'}token=${getToken()}`"
+						:src="buildIframeSrc(v.meta.isLink)"
 						:key="v.path"
 						frameborder="0"
 						height="100%"
@@ -50,6 +50,19 @@ const props = defineProps({
 // 定义变量内容
 const iframeRef = ref();
 const route = useRoute();
+
+// 审阅报告 P1-3：iframe 仅对同源（当前站点或后端 API 域）链接附加 token。
+// 原实现无条件拼接到外链 URL，会把 JWT 泄露给任意第三方站点（其访问日志会记录完整 URL）。
+const apiOrigin = new URL(window.__env__?.VITE_API_URL || window.location.origin).origin;
+const buildIframeSrc = (link: string) => {
+	try {
+		const url = new URL(link, window.location.origin);
+		if (url.origin === window.location.origin || url.origin === apiOrigin) url.searchParams.set('token', getToken());
+		return url.href;
+	} catch {
+		return link;
+	}
+};
 
 // 处理 list 列表，当打开时，才进行加载
 const setIframeList = computed(() => {
