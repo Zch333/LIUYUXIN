@@ -1,0 +1,12 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"paths": {
+			"/@/utils/axios-utils": ["./src/training-engine/types/xinyi-typecheck-axios.d.ts"],
+			"/@/*": ["./src/*"]
+		}
+	},
+	"include": ["src/api/xinyi/**/*.ts", "src/training-engine/**/*.ts", "src/components/xinyi/**/*.ts", "src/views/xinyi-client/**/*.ts", "src/**/*.d.ts"],
+	"exclude": ["node_modules", "dist"]
+}

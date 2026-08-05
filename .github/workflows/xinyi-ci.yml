@@ -4,6 +4,13 @@
 # - 不启动全站、不连测试库、不改 Docker
 name: XinYi CI
 
+concurrency:
+  group: xinyi-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 on:
   push:
     branches: [Zch333, master, main, develop]
@@ -102,6 +109,9 @@ jobs:
 
       - name: ESLint (xinyi surfaces)
         run: pnpm exec eslint "src/api/xinyi/**/*.{ts,tsx,vue}" "src/views/xinyi-*/**/*.{ts,tsx,vue}" "src/training-engine/**/*.{ts,tsx,vue}" --max-warnings 0
+
+      - name: Type-check TypeScript
+        run: pnpm run typecheck:xinyi
 
       - name: Production build
         run: pnpm run build

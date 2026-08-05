@@ -29,6 +29,8 @@ public class XyExportCleanupWorker : IJob
         var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>().CopyNew();
 
         var now = DateTime.Now;
+        await RepairStaleDownloadLogs(db, now, stoppingToken);
+
         var jobs = await db.Queryable<XyExportJob>()
             .Where(u => u.Status == XyReviewStatusEnum.Completed)
             .Where(u => u.ExpireTime != null && u.ExpireTime < now)
@@ -41,6 +43,29 @@ public class XyExportCleanupWorker : IJob
             stoppingToken.ThrowIfCancellationRequested();
             await CleanOne(db, job);
         }
+    }
+
+    /// <summary>
+    /// 回收在响应建立前或客户端异常断开后没有机会进入追踪流终结逻辑的 Started 记录。
+    /// 只更新超过宽限期的记录，避免把正常长下载误判为中止。
+    /// </summary>
+    private async Task RepairStaleDownloadLogs(ISqlSugarClient db, DateTime now, CancellationToken stoppingToken)
+    {
+        stoppingToken.ThrowIfCancellationRequested();
+        var staleBefore = now.AddMinutes(-30);
+        var repaired = await db.Updateable<XyExportDownloadLog>()
+            .SetColumns(u => new XyExportDownloadLog
+            {
+                Status = XyExportDownloadStatusEnum.Aborted,
+                CompletedTime = now
+            })
+            .Where(u => u.Status == XyExportDownloadStatusEnum.Started
+                && u.DownloadTime < staleBefore
+                && u.CompletedTime == null)
+            .ExecuteCommandAsync();
+
+        if (repaired > 0)
+            _logger.LogWarning("心忆导出下载审计修复了 {Count} 条超时 Started 记录", repaired);
     }
 
     private async Task CleanOne(ISqlSugarClient db, XyExportJob job)

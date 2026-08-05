@@ -20,7 +20,7 @@
 
 import { clientApi, type XinyiRecord } from '/@/api/xinyi';
 import { requireLosslessXinyiId, type LosslessXinyiId } from '/@/utils/xinyi-id';
-import { savePendingSession } from './cache';
+import { requireCurrentTrainingOwnerScope, savePendingSession, withTrainingSyncLock } from './cache';
 
 /**
  * 训练上传载荷类型。
@@ -31,6 +31,7 @@ import { savePendingSession } from './cache';
  */
 export type TrainingUploadPayload = XinyiRecord & {
 	sessionId: LosslessXinyiId;
+	participantId: LosslessXinyiId;
 	/** 内部标记：upload 已成功、仅 finish 待重试（勿重复 upload 防重复 Trial） */
 	__uploadDone?: boolean;
 };
@@ -50,25 +51,28 @@ export type TrainingUploadPayload = XinyiRecord & {
 export const uploadTrainingSession = async (payload: TrainingUploadPayload): Promise<boolean> => {
 	const sessionId = requireLosslessXinyiId(payload.sessionId, 'sessionId');
 	const normalizedPayload = { ...payload, sessionId };
+	const ownerScope = requireCurrentTrainingOwnerScope();
 
-	try {
-		// 阶段 1：上传 Trial 数据（如果之前未成功过）
-		if (!payload.__uploadDone) {
-			await clientApi.uploadSession(normalizedPayload);
+	return withTrainingSyncLock(ownerScope, async () => {
+		try {
+			// 阶段 1：上传 Trial 数据（如果之前未成功过）
+			if (!payload.__uploadDone) {
+				await clientApi.uploadSession(normalizedPayload);
+			}
+		} catch (error) {
+			console.warn('[XinYi] training session upload failed, cached for retry', error);
+			await savePendingSession({ ...normalizedPayload, __uploadDone: false });
+			return false;
 		}
-	} catch (error) {
-		console.warn('[XinYi] training session upload failed, cached for retry', error);
-		await savePendingSession({ ...normalizedPayload, __uploadDone: false });
-		return false;
-	}
 
-	try {
-		// 阶段 2：通知后端完成 Session
-		await clientApi.finishSession(sessionId);
-		return true;
-	} catch (error) {
-		console.warn('[XinYi] training session finish failed, cached for finish-only retry', error);
-		await savePendingSession({ ...normalizedPayload, __uploadDone: true });
-		return false;
-	}
+		try {
+			// 阶段 2：通知后端完成 Session
+			await clientApi.finishSession(sessionId);
+			return true;
+		} catch (error) {
+			console.warn('[XinYi] training session finish failed, cached for finish-only retry', error);
+			await savePendingSession({ ...normalizedPayload, __uploadDone: true });
+			return false;
+		}
+	});
 };

@@ -21,8 +21,9 @@ public sealed class XyExportDownloadTrackingStream : Stream
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger _logger;
     private long _transferredBytes;
-    private bool _eofReached;
-    private bool _finalized;
+    private int _eofReached;
+    private int _innerDisposed;
+    private int _finalized;
 
     public XyExportDownloadTrackingStream(Stream inner, long logId, IServiceScopeFactory scopeFactory, ILogger logger)
     {
@@ -61,8 +62,8 @@ public sealed class XyExportDownloadTrackingStream : Stream
 
     private int Track(int read)
     {
-        if (read > 0) _transferredBytes += read;
-        else if (read == 0) _eofReached = true; // 读到 EOF：完整传输的证据
+        if (read > 0) Interlocked.Add(ref _transferredBytes, read);
+        else if (read == 0) Volatile.Write(ref _eofReached, 1); // 读到 EOF：完整传输的证据
         return read;
     }
 
@@ -74,19 +75,42 @@ public sealed class XyExportDownloadTrackingStream : Stream
     {
         if (disposing)
         {
-            _inner.Dispose();
-            // ASP.NET 无 SynchronizationContext，同步等待不会死锁；
-            // FileStreamResult 执行器走 DisposeAsync 时该调用因 _finalized 幂等直接返回。
-            FinalizeAsync().GetAwaiter().GetResult();
+            try
+            {
+                DisposeInner();
+            }
+            finally
+            {
+                // ASP.NET 无 SynchronizationContext，同步等待不会死锁；
+                // FileStreamResult 执行器走 DisposeAsync 时该调用因 Interlocked 幂等直接返回。
+                FinalizeAsync().GetAwaiter().GetResult();
+            }
         }
         base.Dispose(disposing);
     }
 
     public override async ValueTask DisposeAsync()
     {
-        await _inner.DisposeAsync().ConfigureAwait(false);
-        await FinalizeAsync().ConfigureAwait(false);
-        GC.SuppressFinalize(this);
+        try
+        {
+            await DisposeInnerAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await FinalizeAsync().ConfigureAwait(false);
+            GC.SuppressFinalize(this);
+        }
+    }
+
+    private void DisposeInner()
+    {
+        if (Interlocked.Exchange(ref _innerDisposed, 1) == 0) _inner.Dispose();
+    }
+
+    private ValueTask DisposeInnerAsync()
+    {
+        if (Interlocked.Exchange(ref _innerDisposed, 1) != 0) return ValueTask.CompletedTask;
+        return _inner.DisposeAsync();
     }
 
     /// <summary>
@@ -96,8 +120,7 @@ public sealed class XyExportDownloadTrackingStream : Stream
     /// </summary>
     private async Task FinalizeAsync()
     {
-        if (_finalized) return;
-        _finalized = true;
+        if (Interlocked.Exchange(ref _finalized, 1) != 0) return;
 
         try
         {
@@ -106,9 +129,11 @@ public sealed class XyExportDownloadTrackingStream : Stream
             await db.Updateable<XyExportDownloadLog>()
                 .SetColumns(u => new XyExportDownloadLog
                 {
-                    Status = _eofReached ? XyExportDownloadStatusEnum.Completed : XyExportDownloadStatusEnum.Aborted,
+                    Status = Volatile.Read(ref _eofReached) != 0
+                        ? XyExportDownloadStatusEnum.Completed
+                        : XyExportDownloadStatusEnum.Aborted,
                     CompletedTime = DateTime.Now,
-                    TransferredBytes = _transferredBytes
+                    TransferredBytes = Interlocked.Read(ref _transferredBytes)
                 })
                 .Where(u => u.Id == _logId && u.Status == XyExportDownloadStatusEnum.Started)
                 .ExecuteCommandAsync();

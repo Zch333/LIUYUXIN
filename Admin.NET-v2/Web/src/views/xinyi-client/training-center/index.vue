@@ -150,16 +150,21 @@ const startTraining = async (item: (typeof trainings)[number]) => {
 
 const retryPending = async () => {
 	retrying.value = true;
-	const result = await retryPendingSessions();
-	retrying.value = false;
-	await refreshPendingCount();
+	try {
+		const result = await retryPendingSessions();
+		await refreshPendingCount();
 
-	if (result.failedCount > 0) {
-		ElMessage.warning(`已重传 ${result.successCount} 条，仍有 ${result.failedCount} 条待处理`);
-		return;
+		if (result.failedCount > 0) {
+			ElMessage.warning(`已重传 ${result.successCount} 条，仍有 ${result.failedCount} 条待处理`);
+			return;
+		}
+
+		ElMessage.success(`已重传 ${result.successCount} 条训练记录`);
+	} catch {
+		ElMessage.error('当前登录身份不可用于补传训练数据，请重新登录后重试');
+	} finally {
+		retrying.value = false;
 	}
-
-	ElMessage.success(`已重传 ${result.successCount} 条训练记录`);
 };
 
 onMounted(() => {

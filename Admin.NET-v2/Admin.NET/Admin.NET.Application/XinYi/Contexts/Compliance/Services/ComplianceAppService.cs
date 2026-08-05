@@ -230,23 +230,43 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
         // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
-        var download = await ReadExportForDownload(exportJob, requestAborted);
-
-        // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
-        // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
-        var downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
+        XyExportDownloadStream? download = null;
+        XyExportDownloadLog? downloadLog = null;
+        var ownershipTransferred = false;
+        try
         {
-            ExportJobId = id,
-            DownloadUserId = _userManager.UserId,
-            DownloadTime = DateTime.Now,
-            IpAddress = ResolveClientIp(),
-            Status = XyExportDownloadStatusEnum.Started
-        }).ExecuteReturnEntityAsync();
-        await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
+            download = await ReadExportForDownload(exportJob, requestAborted);
 
-        // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
-        var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
-        return new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
+            // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
+            // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
+            downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
+            {
+                ExportJobId = id,
+                DownloadUserId = _userManager.UserId,
+                DownloadTime = DateTime.Now,
+                IpAddress = ResolveClientIp(),
+                Status = XyExportDownloadStatusEnum.Started
+            }).ExecuteReturnEntityAsync();
+            await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
+
+            // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
+            var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
+            var result = new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
+            ownershipTransferred = true;
+            return result;
+        }
+        catch
+        {
+            // 在 ASP.NET 接管流之前发生异常时，必须由当前方法释放解密流并终结 Started。
+            // 终结辅助方法自身只记录告警，绝不覆盖原始业务异常。
+            if (!ownershipTransferred)
+            {
+                if (download is not null) await DisposeDownloadContentAsync(download);
+                if (downloadLog is not null) await AbortDownloadLogAsync(downloadLog.Id);
+            }
+
+            throw;
+        }
     }
 
     [HttpPost("download-log/page"), DisplayName("心忆轻训下载日志分页")]
@@ -621,6 +641,37 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         catch (Exception)
         {
             throw Oops.Oh("导出文件不可读取，请联系管理员复核");
+        }
+    }
+
+    private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
+    {
+        try
+        {
+            await download.Content.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "心忆合规导出下载前置失败，解密流释放失败");
+        }
+    }
+
+    private async Task AbortDownloadLogAsync(long logId)
+    {
+        try
+        {
+            await _downloadLogRep.AsUpdateable()
+                .SetColumns(u => new XyExportDownloadLog
+                {
+                    Status = XyExportDownloadStatusEnum.Aborted,
+                    CompletedTime = DateTime.Now
+                })
+                .Where(u => u.Id == logId && u.Status == XyExportDownloadStatusEnum.Started)
+                .ExecuteCommandAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "心忆合规导出下载 Started 终结失败 LogId={LogId}", logId);
         }
     }
 

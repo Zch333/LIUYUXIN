@@ -102,46 +102,64 @@ public static class XyExportFileStore
             resumeWriterThreshold: 2 * 1024 * 1024,
             useSynchronizationContext: false));
 
-        var producer = Task.Run(async () =>
+        // 不用带取消令牌的 Task.Run：取消可能发生在 consumer 尚未调度前，导致 producer
+        // 先填满有界 Pipe 后永久背压。先启动消费端，再让生产端直接进入异步状态机；任一端
+        // 出错都取消另一端，并把异常传给 Pipe 的 CompleteAsync，保证失败能唤醒对端。
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var linkedToken = linkedCts.Token;
+
+        async Task ProduceAsync()
         {
             Exception? producerError = null;
             try
             {
                 // 明文仅写入有界内存管道（背压限制内存峰值）
-                await writePlainAsync(pipe.Writer.AsStream(leaveOpen: true), cancellationToken);
+                await writePlainAsync(pipe.Writer.AsStream(leaveOpen: true), linkedToken);
             }
             catch (Exception ex)
             {
                 producerError = ex;
+                linkedCts.Cancel();
                 throw;
             }
             finally
             {
                 await pipe.Writer.CompleteAsync(producerError);
             }
-        }, cancellationToken);
+        }
 
-        var consumer = Task.Run(async () =>
+        async Task ConsumeAsync()
         {
             Exception? consumerError = null;
             try
             {
-                await XyExportStreamCipher.EncryptStreamToV3Async(pipe.Reader.AsStream(leaveOpen: true), cipherTempPath, keyMaterial, associatedData, cancellationToken);
+                await XyExportStreamCipher.EncryptStreamToV3Async(
+                    pipe.Reader.AsStream(leaveOpen: true),
+                    cipherTempPath,
+                    keyMaterial,
+                    associatedData,
+                    linkedToken);
             }
             catch (Exception ex)
             {
                 consumerError = ex;
+                linkedCts.Cancel();
                 throw;
             }
             finally
             {
                 await pipe.Reader.CompleteAsync(consumerError);
             }
-        }, cancellationToken);
+        }
+
+        // 消费端必须先获得运行机会，否则生产端可能在有界 Pipe 上等待而永远无法观察取消。
+        var consumer = ConsumeAsync();
+        var producer = ProduceAsync();
 
         try
         {
             await Task.WhenAll(producer, consumer);
+            cancellationToken.ThrowIfCancellationRequested();
             // 目标路径以 AttemptId 唯一，禁止覆盖发布
             File.Move(cipherTempPath, physicalPath, overwrite: false);
             return Path.Combine(normalizedDirectory, encryptedFileName).Replace('\\', '/');
@@ -201,9 +219,19 @@ public static class XyExportFileStore
         }
 
         // 存量 XYENC2/XYENC1：单消息格式无法流式验签，保留完整缓冲解密。
-        // 审阅报告 review P1-跨轮换兼容：文件头无 KeyId，依次尝试已配置的历史密钥，
-        // 以 GCM 验签成功作为匹配依据（候选仅来自配置，数量受控）。
         var payload = await File.ReadAllBytesAsync(physicalPath, cancellationToken);
+
+        if (format == XyExportCipherFormat.LegacyV1)
+        {
+            // XYENC1 是未认证的 CBC，绝不能遍历 Key Ring：错误密钥可能通过 PKCS7
+            // 填充校验并把随机明文当成合法导出。迁移期只允许一个显式密钥。
+            var legacyKey = XyExportKeyRing.ResolveLegacyV1MigrationKey();
+            var plainBytes = XyExportCrypto.Decrypt(payload, legacyKey, associatedData);
+            return new XyExportDownloadStream(new MemoryStream(plainBytes, writable: false), downloadName, CsvContentType);
+        }
+
+        // XYENC2 使用 GCM 认证标签，只有认证成功的密钥才能产生明文，因此允许遍历
+        // 受控的历史候选以支持密钥轮换。
         CryptographicException? lastAuthError = null;
         foreach (var candidateKey in XyExportKeyRing.GetDecryptionCandidates())
         {

@@ -36,6 +36,12 @@ public static class XyExportKeyRing
     /// <summary>历史单钥的配置路径（IConfiguration）。</summary>
     private const string LegacyKeyConfigurationPath = "XinYi:Export:AesKey";
 
+    /// <summary>
+    /// XYENC1 迁移密钥 Id 配置路径。
+    /// Key Ring 轮换模式读取无认证的 XYENC1 时必须显式指定唯一历史密钥。
+    /// </summary>
+    private const string LegacyV1KeyIdConfigurationPath = "XinYi:Export:LegacyV1KeyId";
+
     /// <summary>历史单钥的备用环境变量名。</summary>
     private const string LegacyKeyEnvironmentVariable = "XINYI_EXPORT_AES_KEY";
 
@@ -79,10 +85,13 @@ public static class XyExportKeyRing
     }
 
     /// <summary>
-    /// 枚举存量 XYENC2/V1 文件的受控解密候选（审阅报告 review P1-跨轮换兼容）。
-    /// XYENC2/V1 文件头无 KeyId，轮换 ActiveKeyId 后旧文件必须用"生成时的密钥"解密：
+    /// 枚举存量 XYENC2 文件的受控解密候选（审阅报告 review P1-跨轮换兼容）。
+    /// XYENC2 文件头无 KeyId，轮换 ActiveKeyId 后旧文件必须用"生成时的密钥"解密：
     /// 依次尝试活动密钥与 Ring 中其余历史密钥，以 GCM 验签成功作为匹配依据。
     /// 候选集合仅来自已配置密钥（数量受控、全部可信），不接受外部输入。
+    ///
+    /// XYENC1 不得使用此候选集合：AES-CBC/PKCS7 没有认证标签，错误密钥可能产生
+    /// 看似合法的填充并返回随机明文。它必须走 ResolveLegacyV1MigrationKey 的单一密钥路径。
     /// </summary>
     public static IReadOnlyList<byte[]> GetDecryptionCandidates()
     {
@@ -105,6 +114,23 @@ public static class XyExportKeyRing
             .GroupBy(Convert.ToHexString, StringComparer.Ordinal)
             .Select(g => g.First())
             .ToList();
+    }
+
+    /// <summary>
+    /// 解析 XYENC1 迁移期的唯一解密密钥。
+    /// 未启用 Key Ring 时历史单钥没有轮换歧义，沿用旧配置；启用 Key Ring 后必须显式
+    /// 配置 LegacyV1KeyId，禁止把未经认证的 CBC 密文交给多密钥遍历。
+    /// </summary>
+    public static byte[] ResolveLegacyV1MigrationKey()
+    {
+        if (!IsKeyRingConfigured()) return ResolveLegacyKey();
+
+        var keyId = App.Configuration?[LegacyV1KeyIdConfigurationPath];
+        if (string.IsNullOrWhiteSpace(keyId))
+            throw new InvalidOperationException(
+                $"Legacy XYENC1 reads require an explicit {LegacyV1KeyIdConfigurationPath} when the export key ring is configured.");
+
+        return ResolveRingKey(keyId);
     }
 
     /// <summary>从 Key Ring 配置节解析指定 KeyId 的密钥（强制 Base64-32）。</summary>

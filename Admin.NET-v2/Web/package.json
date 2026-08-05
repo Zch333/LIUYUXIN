@@ -9,7 +9,8 @@
 	"license": "MIT",
 	"scripts": {
 		"dev": "vite",
-		"build": "node scripts/check-xinyi-api-keys.mjs && node --max-old-space-size=8192 ./node_modules/vite/bin/vite build",
+		"typecheck:xinyi": "tsc --noEmit --project tsconfig.xinyi.json",
+		"build": "node scripts/check-xinyi-api-keys.mjs && pnpm run typecheck:xinyi && node --max-old-space-size=8192 ./node_modules/vite/bin/vite build",
 		"lint-fix": "eslint --fix src/",
 		"format": "prettier --write .",
 		"build-api": "cd api_build/ && build.bat",

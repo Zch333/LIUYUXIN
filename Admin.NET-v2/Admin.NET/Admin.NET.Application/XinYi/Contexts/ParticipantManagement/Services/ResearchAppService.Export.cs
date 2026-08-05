@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Furion.FriendlyException;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Admin.NET.Application;
@@ -123,25 +124,44 @@ public partial class ResearchAppService
 
         // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
         var requestAborted = App.HttpContext?.RequestAborted ?? CancellationToken.None;
-        var download = await ReadExportForDownload(exportJob, requestAborted);
-
-        // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
-        // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
-        var downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
+        XyExportDownloadStream? download = null;
+        XyExportDownloadLog? downloadLog = null;
+        var ownershipTransferred = false;
+        try
         {
-            ExportJobId = id,
-            DownloadUserId = _accessGuard.UserId,
-            DownloadTime = DateTime.Now,
-            // 审阅报告 P1-5：只读 ForwardedHeaders 中间件处理后的 RemoteIpAddress，不信原始 XFF 头
-            IpAddress = App.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
-            Status = XyExportDownloadStatusEnum.Started
-        }).ExecuteReturnEntityAsync();
+            download = await ReadExportForDownload(exportJob, requestAborted);
 
-        await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端下载导出文件：ExportJobId={0}", id));
+            // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
+            // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
+            downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
+            {
+                ExportJobId = id,
+                DownloadUserId = _accessGuard.UserId,
+                DownloadTime = DateTime.Now,
+                // 审阅报告 P1-5：只读 ForwardedHeaders 中间件处理后的 RemoteIpAddress，不信原始 XFF 头
+                IpAddress = App.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+                Status = XyExportDownloadStatusEnum.Started
+            }).ExecuteReturnEntityAsync();
 
-        // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
-        var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
-        return new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
+            await WriteAudit("ExportDownload", exportJob.ProjectId, string.Format("科研端下载导出文件：ExportJobId={0}", id));
+
+            // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
+            var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
+            var result = new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
+            ownershipTransferred = true;
+            return result;
+        }
+        catch
+        {
+            // 在 ASP.NET 接管流之前发生异常时，必须由当前方法释放解密流并终结 Started。
+            if (!ownershipTransferred)
+            {
+                if (download is not null) await DisposeDownloadContentAsync(download);
+                if (downloadLog is not null) await AbortDownloadLogAsync(downloadLog.Id);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -175,6 +195,37 @@ public partial class ResearchAppService
         catch (Exception)
         {
             throw Oops.Oh("导出文件不可读取，请联系管理员复核");
+        }
+    }
+
+    private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
+    {
+        try
+        {
+            await download.Content.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "心忆科研导出下载前置失败，解密流释放失败");
+        }
+    }
+
+    private async Task AbortDownloadLogAsync(long logId)
+    {
+        try
+        {
+            await _downloadLogRep.AsUpdateable()
+                .SetColumns(u => new XyExportDownloadLog
+                {
+                    Status = XyExportDownloadStatusEnum.Aborted,
+                    CompletedTime = DateTime.Now
+                })
+                .Where(u => u.Id == logId && u.Status == XyExportDownloadStatusEnum.Started)
+                .ExecuteCommandAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "心忆科研导出下载 Started 终结失败 LogId={LogId}", logId);
         }
     }
 }
