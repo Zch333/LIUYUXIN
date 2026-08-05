@@ -7,6 +7,7 @@
 			<div v-if="pendingCount > 0" class="pending-upload">
 				<div>
 					<strong>有 {{ pendingCount }} 条训练记录等待重传</strong>
+					<span v-if="attentionCount > 0" class="pending-upload__attention">其中 {{ attentionCount }} 条已缓存超过 24 小时，请尽快补传，数据会一直保留直到同步成功。</span>
 					<span>网络恢复或重新登录被试账号后，可在这里补传缓存数据。</span>
 				</div>
 				<el-button type="warning" :loading="retrying" @click="retryPending">立即重传</el-button>
@@ -39,7 +40,7 @@ import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { getPendingSessionCount, pendingSessionsChangedEvent, retryPendingSessions } from '/@/training-engine/runtime/cache';
+import { getAttentionNeededSessionCount, getPendingSessionCount, maxPendingSessionCount, pendingSessionsChangedEvent, retryPendingSessions } from '/@/training-engine/runtime/cache';
 import { clientApi } from '/@/api/xinyi';
 import { requireLosslessXinyiId } from '/@/utils/xinyi-id';
 
@@ -110,10 +111,12 @@ const trainings = [
 	},
 ];
 const pendingCount = ref(0);
+const attentionCount = ref(0);
 const retrying = ref(false);
 
 const refreshPendingCount = async () => {
 	pendingCount.value = await getPendingSessionCount();
+	attentionCount.value = await getAttentionNeededSessionCount();
 };
 
 const runDeviceCheck = async () => {
@@ -121,6 +124,12 @@ const runDeviceCheck = async () => {
 };
 
 const startTraining = async (item: (typeof trainings)[number]) => {
+	// 审阅报告 FE-02：待同步积压达到软上限时阻止开始新训练并给出可执行指引，
+	// 防止积压无限增长；缓存数据不会被删除，补传成功后即可继续训练。
+	if (pendingCount.value >= maxPendingSessionCount) {
+		ElMessage.warning(`有 ${pendingCount.value} 条训练记录尚未同步，请先点击"立即重传"完成补传后再开始新训练。`);
+		return;
+	}
 	try {
 		const plan = await clientApi.todayTrainingPlan();
 		const task = plan.trainingTask;
@@ -186,6 +195,11 @@ onBeforeUnmount(() => {
 
 	span {
 		color: var(--el-text-color-secondary);
+	}
+
+	&__attention {
+		color: var(--el-color-warning-dark-2) !important;
+		font-weight: 600;
 	}
 }
 

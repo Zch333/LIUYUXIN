@@ -61,11 +61,11 @@ public static class XyExportFileStore
 
     /// <summary>
     /// 流式生成 XYENC3 加密导出文件并原子发布。
-    /// 流程：
+    /// 流程（审阅报告 review P1-明文落盘：明文全程不写入磁盘）：
     /// 1. 校验和规范化目录路径和文件名（防路径穿越）
-    /// 2. 由 writePlainAsync 回调把明文写入同卷唯一 .plain.tmp（流式，字节数受控）
-    /// 3. 分块 AEAD 流式加密到 .enc.tmp（单块缓冲，内存有界）
-    /// 4. flush 落盘后无覆盖 move 发布最终 .enc；明文临时文件立即擦除
+    /// 2. writePlainAsync 回调把明文写入有界内存管道（背压限制内存峰值，崩溃也无明文残留）
+    /// 3. 管道消费侧分块 AEAD 流式加密到同卷唯一 .cipher.tmp（单块缓冲，内存有界）
+    /// 4. flush 落盘后无覆盖 move 发布最终 .enc；失败时尽力删除密文临时文件
     /// </summary>
     /// <param name="relativeDirectory">相对于导出根目录的子目录路径（如 "1"）</param>
     /// <param name="fileNameWithoutEncryptionSuffix">文件名（不含后缀，须含唯一 AttemptId，方法会自动追加 .enc）</param>
@@ -150,19 +150,6 @@ public static class XyExportFileStore
         {
             DeleteIfExists(cipherTempPath);
             throw;
-        }
-    }
-
-    /// <summary>尽力清理临时文件；清理失败不遮蔽主异常。</summary>
-    private static void TryDeleteTemp(string? tempPath)
-    {
-        if (string.IsNullOrWhiteSpace(tempPath)) return;
-        try
-        {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-        }
-        catch (IOException)
-        {
         }
     }
 

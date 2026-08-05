@@ -24,11 +24,9 @@
  *   （后端返回的复杂结构，前端不定义具体类型）。
  */
 
-import { http } from './base';
+import { http, resolveApiUrl } from './base';
 import { axiosInstance } from '/@/utils/axios-utils';
 import type { XinyiId, XinyiPageQuery, XinyiPageResult, XinyiProject, XinyiProjectMember, XinyiRctGroup, XinyiRctRandomizeInput, XinyiRecord } from '../types';
-
-const toApiUrl = (path: string) => new URL(path, window.__env__?.VITE_API_URL || window.location.origin).href;
 
 export const researchApi = {
 	/* ---- 科研项目管理 ---- */
@@ -113,10 +111,10 @@ export const researchApi = {
 	/** 分页查询导出记录 POST /api/xinyi/research/export/page */
 	exportPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/research/export/page', data),
 	// 审阅报告 P1-4：独立 export/download-log 写接口已删除——权威下载审计仅由真实下载路径服务端写入。
-	/** 获取导出文件下载 URL（用于 a 标签 href 直接下载） */
-	exportDownloadUrl: (id: XinyiId) => `/api/xinyi/research/export/download/${id}`,
+	/** 获取导出文件下载 URL（用于 a 标签 href 直接下载；审阅报告 FE-03：必须解析到独立 API 域名，前后端分离部署时相对路径会命中前端域名） */
+	exportDownloadUrl: (id: XinyiId) => resolveApiUrl(`/api/xinyi/research/export/download/${id}`),
 	/** 实际下载导出文件（返回 Blob 二进制流） */
-	downloadExport: (id: XinyiId) => axiosInstance.get(toApiUrl(`/api/xinyi/research/export/download/${id}`), { responseType: 'blob' }),
+	downloadExport: (id: XinyiId) => axiosInstance.get(resolveApiUrl(`/api/xinyi/research/export/download/${id}`), { responseType: 'blob' }),
 
 	/* ---- HRV 心率变异性数据 ---- */
 

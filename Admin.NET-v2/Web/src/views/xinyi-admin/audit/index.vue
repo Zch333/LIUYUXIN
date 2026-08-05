@@ -19,12 +19,14 @@
 import { onMounted, reactive, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiPageQuery, type XinyiRecord } from '/@/api/xinyi';
+import { adminApi, type XinyiPageQuery, type XinyiRecord } from '/@/api/xinyi';
 
 const rows = ref<XinyiRecord[]>([]);
 const query = reactive<XinyiPageQuery>({ page: 1, pageSize: 50, projectId: undefined, keyword: '' });
 
-const load = async () => (rows.value = (await xinyiApi.auditPage(query))?.items ?? []);
+// 审阅报告 FE-05：扁平 xinyiApi.auditPage 会被 complianceApi.auditPage 静默覆盖（后者展开在后），
+// 管理端审计页必须显式使用模块级 adminApi.auditPage，否则错调合规端点。
+const load = async () => (rows.value = (await adminApi.auditPage(query))?.items ?? []);
 
 onMounted(load);
 </script>

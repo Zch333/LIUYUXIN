@@ -20,21 +20,9 @@
  *   用于文件下载场景。
  */
 
-import { http } from './base';
+import { http, resolveApiUrl } from './base';
 import { axiosInstance } from '/@/utils/axios-utils';
 import type { XinyiApprovalInput, XinyiId, XinyiPageQuery, XinyiPageResult, XinyiRecord } from '../types';
-
-/**
- * 将相对路径拼接到完整 URL。
- * 使用 window.__env__ 环境变量中的 VITE_API_URL 作为 base URL，
- * 若不存在则回退到当前页面 origin（同源部署）。
- *
- * 📘 TypeScript 语法：
- *   `window.__env__?.VITE_API_URL` 使用了可选链（Optional Chaining）操作符 `?.`，
- *   如果 window.__env__ 不存在或为 undefined，表达式返回 undefined 而不抛 TypeError。
- *   `||` 是逻辑或运算符：左侧为 falsy（undefined / null / '' / 0）时取右侧。
- */
-const toApiUrl = (path: string) => new URL(path, window.__env__?.VITE_API_URL || window.location.origin).href;
 
 export const complianceApi = {
 	/* ---- 数据请求审批 ---- */
@@ -52,10 +40,10 @@ export const complianceApi = {
 	approveExport: (data: XinyiApprovalInput) => http.post<void>('/api/xinyi/compliance/export/approve', data),
 	// 审阅报告 P1-4：独立 download-log 写接口已删除——权威下载审计仅由真实下载路径服务端写入，
 	// 前端不得凭空制造"已下载"记录。
-	/** 获取导出文件下载 URL（用于 a 标签 href 直接下载） */
-	exportDownloadUrl: (id: XinyiId) => `/api/xinyi/compliance/export/download/${id}`,
+	/** 获取导出文件下载 URL（用于 a 标签 href 直接下载；审阅报告 FE-03：必须解析到独立 API 域名） */
+	exportDownloadUrl: (id: XinyiId) => resolveApiUrl(`/api/xinyi/compliance/export/download/${id}`),
 	/** 实际下载导出文件（返回 Blob 二进制流） GET blob 响应 */
-	downloadExport: (id: XinyiId) => axiosInstance.get(toApiUrl(`/api/xinyi/compliance/export/download/${id}`), { responseType: 'blob' }),
+	downloadExport: (id: XinyiId) => axiosInstance.get(resolveApiUrl(`/api/xinyi/compliance/export/download/${id}`), { responseType: 'blob' }),
 	/** 分页查询下载日志（谁在何时下载了哪个文件） POST /api/xinyi/compliance/download-log/page */
 	downloadLogPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/download-log/page', data),
 

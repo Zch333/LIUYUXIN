@@ -32,7 +32,34 @@
 import { ElMessage } from 'element-plus';
 import { axiosInstance } from '/@/utils/axios-utils';
 
-const resolveApiUrl = (path: string) => new URL(path, window.__env__?.VITE_API_URL || window.location.origin).href;
+/**
+ * 将 API 相对路径解析为完整 URL。
+ *
+ * 🧠 前后端分离部署（前端 app.example.com、API api.example.com）时，
+ * 必须显式读取 window.__env__?.VITE_API_URL 作为 base，
+ * 否则相对路径会错误地命中前端域名。
+ * 本函数是唯一的 URL 解析出口——各 API 模块禁止再写私有副本（DRY）。
+ *
+ * @param path - 以 /api/... 开头的相对路径
+ * @returns 完整 URL（href 字符串）
+ */
+export const resolveApiUrl = (path: string) => new URL(path, window.__env__?.VITE_API_URL?.trim() || window.location.origin).href;
+
+/**
+ * 响应信封类型守卫：判断响应体是否"拥有 result 属性"。
+ *
+ * 🧠 审阅报告 FE-04：不能用 `result` 是否非空来判断信封——
+ * 后端返回 `{ result: null }` 是合法响应（如"查询无数据"），
+ * 若用 `?.result ?? fallback` 会把整个信封对象错误地当作数据返回。
+ * 正确语义：只要对象持有 result 键（哪怕值为 null），就按信封解包。
+ *
+ * 📘 TypeScript 语法：
+ *   `Object.prototype.hasOwnProperty.call(value, 'result')` 只检查对象自身属性，
+ *   不受原型链污染；`value is ApiEnvelope<T>` 是类型谓词，收窄后续分支的类型。
+ */
+type ApiEnvelope<T> = { result: T };
+
+const hasResultProperty = <T>(value: unknown): value is ApiEnvelope<T> => typeof value === 'object' && value !== null && Object.prototype.hasOwnProperty.call(value, 'result');
 
 /**
  * 解包——从后端响应中提取实际数据，并统一失败提示。
@@ -41,11 +68,14 @@ const resolveApiUrl = (path: string) => new URL(path, window.__env__?.VITE_API_U
  *   1. `{ result: T }` 嵌套格式：真正的数据在 result 字段中
  *   2. T 直接作为响应体：data 字段本身就是数据
  *
+ * 判定规则（审阅报告 FE-04）：按"是否持有 result 键"区分，而不是按值是否非空——
+ * `{ result: null }` 必须解包为 null，禁止用 `?? fallback` 把信封整体返回给调用方。
+ *
  * 失败时：弹出用户可读错误（不泄露堆栈），再 rethrow 供调用方做局部处理。
  */
-const unwrap = <T>(promise: Promise<{ data: { result?: T } | T }>) =>
+const unwrap = <T>(promise: Promise<{ data: ApiEnvelope<T> | T }>) =>
 	promise
-		.then((res) => (res.data as { result?: T })?.result ?? (res.data as T))
+		.then((res) => (hasResultProperty<T>(res.data) ? res.data.result : (res.data as T)))
 		.catch((err: unknown) => {
 			const e = err as {
 				message?: string;
