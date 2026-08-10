@@ -1,6 +1,6 @@
 # 试点库种子补种手册
 
-> 适用：测试/试点 PostgreSQL（默认 `10.11.186.154:5432` / 库名以 `Admin.NET.Web.Entry/Configuration/Database.json` 为准）。  
+> 适用：经环境所有者批准的测试/试点 PostgreSQL（地址和库名由安全配置源提供，不写入仓库）。
 > 目标：已有库在**新增角色/菜单/任务/量表种子后**能补齐缺失行，而不清空业务数据。
 
 ## 0. 前置事实
@@ -27,8 +27,8 @@
 ### 1.1 备份（必做）
 
 ```bash
-# 示例：按环境改连接串
-pg_dump -h 10.11.186.154 -p 5432 -U postgres -d xinyi -F c -f xinyi_backup_$(date +%Y%m%d).dump
+# 示例：主机、端口、用户和库名均从当前受控环境变量读取
+pg_dump -h "$XINYI_DB_HOST" -p "$XINYI_DB_PORT" -U "$XINYI_DB_USER" -d "$XINYI_DB_NAME" -F c -f xinyi_backup_$(date +%Y%m%d).dump
 ```
 
 ### 1.2 表结构缺口（仅当缺新表/列）
