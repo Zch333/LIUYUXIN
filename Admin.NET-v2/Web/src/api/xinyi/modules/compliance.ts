@@ -22,7 +22,7 @@
 
 import { http, resolveApiUrl } from './base';
 import { axiosInstance } from '/@/utils/axios-utils';
-import type { XinyiApprovalInput, XinyiId, XinyiPageQuery, XinyiPageResult, XinyiRecord } from '../types';
+import type { XinyiApprovalInput, XinyiComplianceAuditEvent, XinyiComplianceDownloadLog, XinyiComplianceRiskAudit, XinyiId, XinyiPageQuery, XinyiPageResult, XinyiRecord } from '../types';
 
 export const complianceApi = {
 	/* ---- 数据请求审批 ---- */
@@ -45,18 +45,18 @@ export const complianceApi = {
 	/** 实际下载导出文件（返回 Blob 二进制流） GET blob 响应 */
 	downloadExport: (id: XinyiId) => axiosInstance.get(resolveApiUrl(`/api/xinyi/compliance/export/download/${id}`), { responseType: 'blob' }),
 	/** 分页查询下载日志（谁在何时下载了哪个文件） POST /api/xinyi/compliance/download-log/page */
-	downloadLogPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/download-log/page', data),
+	downloadLogPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiComplianceDownloadLog>>('/api/xinyi/compliance/download-log/page', data),
 
 	/* ---- 审计与合规记录 ---- */
 
 	/** 分页查询审计日志 POST /api/xinyi/compliance/audit/page */
-	auditPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/audit/page', data),
+	auditPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiComplianceAuditEvent>>('/api/xinyi/compliance/audit/page', data),
 	/** 分页查询知情同意签署记录 POST /api/xinyi/compliance/consent/page */
 	consentRecordPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/consent/page', data),
 	/** 分页查询家长知情同意记录 POST /api/xinyi/compliance/guardian-consent/page */
 	guardianConsentPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/guardian-consent/page', data),
 	/** 分页查询风险审核记录 POST /api/xinyi/compliance/risk-audit/page */
-	riskAuditPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/compliance/risk-audit/page', data),
+	riskAuditPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiComplianceRiskAudit>>('/api/xinyi/compliance/risk-audit/page', data),
 
 	/* ---- 数据锁（写保护） ---- */
 

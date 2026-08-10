@@ -54,20 +54,20 @@ export { XyPermission, type XyPermissionCode } from './permissions';
  * 新代码应直接使用模块级 api（如 adminApi.guardianConsentPage）。
  */
 const compatibilityAliases = {
-  adminGuardianConsentPage: adminApi.guardianConsentPage,
-  clientToday: clientApi.today,
-  complianceAuditPage: complianceApi.auditPage,
-  complianceDataRequestPage: complianceApi.dataRequestPage,
-  complianceExportPage: complianceApi.exportPage,
-  operationDashboard: operationApi.dashboard,
-  operationGrowth: operationApi.growth,
-  operationRetention: operationApi.retention,
-  rctBalanceReport: researchApi.balanceReport,
-  rctRandomizationPage: researchApi.randomizationPage,
-  researchDataLockPage: researchApi.dataLockPage,
-  researchParticipantPage: researchApi.participantPage,
-  teacherDashboard: teacherApi.dashboard,
-  teacherWeeklyReport: teacherApi.weeklyReport,
+	adminGuardianConsentPage: adminApi.guardianConsentPage,
+	clientToday: clientApi.today,
+	complianceAuditPage: complianceApi.auditPage,
+	complianceDataRequestPage: complianceApi.dataRequestPage,
+	complianceExportPage: complianceApi.exportPage,
+	operationDashboard: operationApi.dashboard,
+	operationGrowth: operationApi.growth,
+	operationRetention: operationApi.retention,
+	rctBalanceReport: researchApi.balanceReport,
+	rctRandomizationPage: researchApi.randomizationPage,
+	researchDataLockPage: researchApi.dataLockPage,
+	researchParticipantPage: researchApi.participantPage,
+	teacherDashboard: teacherApi.dashboard,
+	teacherWeeklyReport: teacherApi.weeklyReport,
 };
 
 /**
@@ -80,15 +80,15 @@ const compatibilityAliases = {
  *    scripts/check-xinyi-api-keys.mjs 会从本文件提取本集合做构建期校验，保持单一事实源。
  */
 const legacyFlatKeyCollisions = new Set([
-  'ranking', // clientApi（学生排行榜）与 operationApi（运营排行榜）
-  'participantPage', // adminApi（被试管理）与 researchApi（科研被试视角）
-  'guardianConsentPage', // adminApi（监护人授权管理）与 complianceApi（合规查询）
-  'auditPage', // adminApi（操作审计）与 complianceApi（合规审计）
-  'dashboard', // teacherApi（班级驾驶舱）与 operationApi（运营仪表板）
-  'exportPage', // researchApi（导出申请记录）与 complianceApi（导出审批）
-  'exportDownloadUrl', // researchApi 与 complianceApi（通道隔离后路径不同）
-  'downloadExport', // researchApi 与 complianceApi（同上）
-  'dataLockPage', // researchApi（锁库记录）与 complianceApi（合规数据锁）
+	'ranking', // clientApi（学生排行榜）与 operationApi（运营排行榜）
+	'participantPage', // adminApi（被试管理）与 researchApi（科研被试视角）
+	'guardianConsentPage', // adminApi（监护人授权管理）与 complianceApi（合规查询）
+	'auditPage', // adminApi（操作审计）与 complianceApi（合规审计）
+	'dashboard', // teacherApi（班级驾驶舱）与 operationApi（运营仪表板）
+	'exportPage', // researchApi（导出申请记录）与 complianceApi（导出审批）
+	'exportDownloadUrl', // researchApi 与 complianceApi（通道隔离后路径不同）
+	'downloadExport', // researchApi 与 complianceApi（同上）
+	'dataLockPage', // researchApi（锁库记录）与 complianceApi（合规数据锁）
 ]);
 
 type ApiModule = Record<string, unknown>;
@@ -105,24 +105,23 @@ type ApiModule = Record<string, unknown>;
  * @returns 扁平聚合对象
  */
 const mergeApiModules = (modules: Array<{ name: string; api: ApiModule }>): ApiModule => {
-  const merged: ApiModule = {};
-  const owners = new Map<string, string>();
+	const merged: ApiModule = {};
+	const owners = new Map<string, string>();
 
-  for (const module of modules) {
-    for (const [key, value] of Object.entries(module.api)) {
-      const previousOwner = owners.get(key);
-      if (previousOwner && !legacyFlatKeyCollisions.has(key)) {
-        throw new Error(
-          `[XinYi] Duplicate flat API key "${key}" in "${previousOwner}" and "${module.name}". ` +
-            'Silent overwrite would misroute calls across bounded contexts; use module-level APIs instead.',
-        );
-      }
-      owners.set(key, module.name);
-      merged[key] = value;
-    }
-  }
+	for (const module of modules) {
+		for (const [key, value] of Object.entries(module.api)) {
+			const previousOwner = owners.get(key);
+			if (previousOwner && !legacyFlatKeyCollisions.has(key)) {
+				throw new Error(
+					`[XinYi] Duplicate flat API key "${key}" in "${previousOwner}" and "${module.name}". ` + 'Silent overwrite would misroute calls across bounded contexts; use module-level APIs instead.'
+				);
+			}
+			owners.set(key, module.name);
+			merged[key] = value;
+		}
+	}
 
-  return merged;
+	return merged;
 };
 
 /**
@@ -138,20 +137,14 @@ const mergeApiModules = (modules: Array<{ name: string; api: ApiModule }>): ApiM
  * 与历史逐层展开的类型推断行为保持一致（已经最小用例验证）。
  */
 export const xinyiApi = mergeApiModules([
-  { name: 'clientApi', api: clientApi },
-  { name: 'adminApi', api: adminApi },
-  { name: 'teacherApi', api: teacherApi },
-  { name: 'researchApi', api: researchApi },
-  { name: 'complianceApi', api: complianceApi },
-  { name: 'operationApi', api: operationApi },
-  { name: 'compatibilityAliases', api: compatibilityAliases },
-]) as typeof compatibilityAliases &
-  typeof operationApi &
-  typeof complianceApi &
-  typeof researchApi &
-  typeof teacherApi &
-  typeof adminApi &
-  typeof clientApi;
+	{ name: 'clientApi', api: clientApi },
+	{ name: 'adminApi', api: adminApi },
+	{ name: 'teacherApi', api: teacherApi },
+	{ name: 'researchApi', api: researchApi },
+	{ name: 'complianceApi', api: complianceApi },
+	{ name: 'operationApi', api: operationApi },
+	{ name: 'compatibilityAliases', api: compatibilityAliases },
+]) as typeof compatibilityAliases & typeof operationApi & typeof complianceApi & typeof researchApi & typeof teacherApi & typeof adminApi & typeof clientApi;
 
 /**
  * XinyiApi 类型——xinyiApi 对象的类型推导结果。

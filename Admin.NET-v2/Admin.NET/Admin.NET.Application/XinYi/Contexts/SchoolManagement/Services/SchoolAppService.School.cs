@@ -37,11 +37,18 @@ public partial class SchoolAppService
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
-        // 遍历分页结果，动态统计每所学校下的班级数量
-        // 这里不采用 SQL JOIN + GROUP BY 的方式，是为了保持分页查询的简洁性，
-        // 而且学校数量通常很少（几十所），N+1 查询的性能损失可忽略。
+        var schoolIds = page.Items.Select(item => item.Id).ToList();
+        var classCounts = schoolIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _classRep.AsQueryable()
+                    .Where(item => schoolIds.Contains(item.SchoolId))
+                    .GroupBy(item => item.SchoolId)
+                    .Select(item => new { SchoolId = item.SchoolId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.SchoolId, item => item.Count);
+
         foreach (var item in page.Items)
-            item.ClassCount = await _classRep.AsQueryable().Where(c => c.SchoolId == item.Id).CountAsync();
+            item.ClassCount = classCounts.GetValueOrDefault(item.Id);
         return page;
     }
 
@@ -143,11 +150,21 @@ public partial class SchoolAppService
                     .ToListAsync())
                 .ToDictionary(u => u.Id, u => XyDataMasker.MaskName(string.IsNullOrWhiteSpace(u.RealName) ? u.Account : u.RealName));
 
-        // 动态统计每个班级的在册被试总人数，并填充脱敏后的教师/班主任名称。
+        var classIds = page.Items.Select(item => item.Id).ToList();
+        var participantCounts = classIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _participantRep.AsQueryable()
+                    .Where(item => classIds.Contains(item.ClassId))
+                    .GroupBy(item => item.ClassId)
+                    .Select(item => new { ClassId = item.ClassId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.ClassId, item => item.Count);
+
+        // 批量填充每个班级的在册被试总人数和脱敏后的教师/班主任名称。
         // 📘 XyDataMasker.MaskName：对姓名进行脱敏处理，如"张三"→"张*"，保护个人隐私。
         foreach (var item in page.Items)
         {
-            item.ParticipantCount = await _participantRep.AsQueryable().Where(p => p.ClassId == item.Id).CountAsync();
+            item.ParticipantCount = participantCounts.GetValueOrDefault(item.Id);
             if (item.TeacherUserId.HasValue && userNameMap.TryGetValue(item.TeacherUserId.Value, out var teacherName))
                 item.TeacherName = teacherName;
             if (item.AdvisorUserId.HasValue && userNameMap.TryGetValue(item.AdvisorUserId.Value, out var advisorName))

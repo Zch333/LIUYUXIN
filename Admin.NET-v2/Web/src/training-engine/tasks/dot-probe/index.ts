@@ -67,11 +67,7 @@ export interface DotProbeTrial {
  *   这是 TypeScript 的"返回类型注解"，TS 会检查函数体是否返回匹配类型的值。
  *   箭头函数和普通函数都支持。
  */
-export const buildDotProbeTrials = (
-	total = 32,
-	congruentRatio = 0.2,
-	random?: RandomGenerator | RandomSeed,
-): DotProbeTrial[] => {
+export const buildDotProbeTrials = (total = 32, congruentRatio = 0.2, random?: RandomGenerator | RandomSeed): DotProbeTrial[] => {
 	const rng = typeof random === 'function' ? random : createSeededRandom(random ?? `dot-probe:${total}:${congruentRatio}`);
 	return Array.from({ length: total }, () => {
 		const threatWord = pick(dotProbeThreatWords, rng);
@@ -102,9 +98,7 @@ export const buildDotProbeTrials = (
  * @param trials - 已完成 Trial 的数据（含正确性标记和反应时）
  * @returns ABI 数值（毫秒差值，保留两位小数），若无有效数据则返回 0
  */
-export const attentionBiasIndex = (
-	trials: { congruent: boolean; reactionTimeMs: number; correct: boolean }[],
-): number => {
+export const attentionBiasIndex = (trials: { congruent: boolean; reactionTimeMs: number; correct: boolean }[]): number => {
 	// 只使用正确且反应时有效（>0）的 Trial
 	const valid = trials.filter((t) => t.correct && t.reactionTimeMs > 0);
 	const incongruent = valid.filter((t) => !t.congruent).map((t) => t.reactionTimeMs);

@@ -80,8 +80,8 @@ export const noneCalibration = (): CalibrationSnapshot => ({
 	rectWidthPx: 0,
 	pixelsPerMm: 0,
 	devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-	screenWidth: typeof window !== 'undefined' ? window.screen?.width ?? 0 : 0,
-	screenHeight: typeof window !== 'undefined' ? window.screen?.height ?? 0 : 0,
+	screenWidth: typeof window !== 'undefined' ? (window.screen?.width ?? 0) : 0,
+	screenHeight: typeof window !== 'undefined' ? (window.screen?.height ?? 0) : 0,
 	calibratedAt: new Date().toISOString(),
 	source: 'none',
 });
@@ -107,9 +107,7 @@ export const needsRecalibration = (
 	if (!cached || cached.source !== 'card' || cached.pixelsPerMm <= 0) return true;
 	const drift = (a: number, b: number) => (b <= 0 ? 1 : Math.abs(a - b) / b);
 	return (
-		drift(current.devicePixelRatio, cached.devicePixelRatio) > tolerance ||
-		drift(current.screenWidth, cached.screenWidth) > tolerance ||
-		drift(current.screenHeight, cached.screenHeight) > tolerance
+		drift(current.devicePixelRatio, cached.devicePixelRatio) > tolerance || drift(current.screenWidth, cached.screenWidth) > tolerance || drift(current.screenHeight, cached.screenHeight) > tolerance
 	);
 };
 

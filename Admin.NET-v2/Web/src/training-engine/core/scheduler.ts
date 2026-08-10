@@ -31,10 +31,7 @@ export async function scheduleStimulus(delayMs: number): Promise<number> {
  * @param onLongFrame - 可选回调，检测到长帧时调用，参数为实际帧时长
  * @returns 维持结束时的帧时间戳（performance.now 域）
  */
-export async function waitStimulusDuration(
-	durationMs: number,
-	onLongFrame?: (frameDurationMs: number) => void
-): Promise<number> {
+export async function waitStimulusDuration(durationMs: number, onLongFrame?: (frameDurationMs: number) => void): Promise<number> {
 	if (durationMs <= 0) return now();
 
 	const endAt = now() + durationMs;

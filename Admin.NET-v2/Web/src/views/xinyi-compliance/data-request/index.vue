@@ -51,8 +51,14 @@ const load = async () => {
 		loading.value = false;
 	}
 };
-const reload = () => { query.page = 1; load(); };
-const onPage = (p: number) => { query.page = p; load(); };
+const reload = () => {
+	query.page = 1;
+	load();
+};
+const onPage = (p: number) => {
+	query.page = p;
+	load();
+};
 
 const approve = async (row: XinyiRecord, approved: boolean) => {
 	const action = approved ? '通过' : '拒绝';

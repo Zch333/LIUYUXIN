@@ -14,7 +14,9 @@
 			</el-table-column>
 			<el-table-column prop="ruleJson" label="规则JSON" min-width="260" show-overflow-tooltip />
 			<el-table-column label="启用" width="90">
-				<template #default="{ row }"><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template>
+				<template #default="{ row }"
+					><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template
+				>
 			</el-table-column>
 			<el-table-column label="操作" width="150" fixed="right">
 				<template #default="{ row }">
@@ -66,7 +68,7 @@ const rules: FormRules = {
 	riskLevel: [{ required: true, message: '请选择关注等级', trigger: 'change' }],
 	ruleJson: [{ required: true, message: '请输入规则JSON', trigger: 'blur' }],
 };
-const riskLevelText = (value: number) => ({ 0: '绿色', 1: '黄色', 2: '橙色', 3: '红色' }[value] ?? value);
+const riskLevelText = (value: number) => ({ 0: '绿色', 1: '黄色', 2: '橙色', 3: '红色' })[value] ?? value;
 
 const load = async () => {
 	loading.value = true;

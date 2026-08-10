@@ -18,10 +18,7 @@
  *   本任务没有 Trial 级别的认知实验逻辑，不产生"正确/错误"反馈，
  *   仅作为 RCT 对照条件，确保对照组也有平台参与感。
  */
-import {
-	requireLosslessXinyiId,
-	type LosslessXinyiId,
-} from '/@/utils/xinyi-id';
+import { requireLosslessXinyiId, type LosslessXinyiId } from '/@/utils/xinyi-id';
 
 /**
  * 对照组的遥测数据结构。
@@ -92,9 +89,7 @@ export const resolveControlReadingParams = (raw?: Record<string, unknown>): Cont
 	const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : fallback.title;
 	const content = typeof raw.content === 'string' && raw.content.trim() ? raw.content.trim() : fallback.content;
 	const contentId =
-		raw.contentId === undefined || raw.contentId === null || raw.contentId === '' || raw.contentId === 0 || raw.contentId === '0'
-			? undefined
-			: requireLosslessXinyiId(raw.contentId, 'contentId');
+		raw.contentId === undefined || raw.contentId === null || raw.contentId === '' || raw.contentId === 0 || raw.contentId === '0' ? undefined : requireLosslessXinyiId(raw.contentId, 'contentId');
 	const minReadSeconds = Number(raw.minReadSeconds);
 	return {
 		title,

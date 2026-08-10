@@ -21,20 +21,20 @@ import { http } from './base';
 import type { XinyiBadge, XinyiId, XinyiPageQuery, XinyiPageResult, XinyiRecord } from '../types';
 
 export const operationApi = {
-  /** 运营仪表板数据 GET /api/xinyi/operation/dashboard（可筛选日期范围） */
-  dashboard: (data?: { startDate?: string; endDate?: string }) => http.get<XinyiRecord>('/api/xinyi/operation/dashboard', data),
-  /** 留存分析数据 GET /api/xinyi/operation/retention */
-  retention: () => http.get<XinyiRecord>('/api/xinyi/operation/retention'),
-  /** 增长分析数据 GET /api/xinyi/operation/growth */
-  growth: () => http.get<XinyiRecord>('/api/xinyi/operation/growth'),
+	/** 运营仪表板数据 GET /api/xinyi/operation/dashboard（可筛选日期范围） */
+	dashboard: (data?: { startDate?: string; endDate?: string }) => http.get<XinyiRecord>('/api/xinyi/operation/dashboard', data),
+	/** 留存分析数据 GET /api/xinyi/operation/retention */
+	retention: () => http.get<XinyiRecord>('/api/xinyi/operation/retention'),
+	/** 增长分析数据 GET /api/xinyi/operation/growth */
+	growth: () => http.get<XinyiRecord>('/api/xinyi/operation/growth'),
 
-  /* ---- 徽章管理 ---- */
+	/* ---- 徽章管理 ---- */
 
-  /** 分页查询徽章配置 POST /api/xinyi/operation/badge/page */
-  badgePage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiBadge>>('/api/xinyi/operation/badge/page', data),
-  /** 新增/更新徽章配置 POST /api/xinyi/operation/badge */
-  saveBadge: (data: XinyiBadge) => http.post<XinyiId>('/api/xinyi/operation/badge', data),
+	/** 分页查询徽章配置 POST /api/xinyi/operation/badge/page */
+	badgePage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiBadge>>('/api/xinyi/operation/badge/page', data),
+	/** 新增/更新徽章配置 POST /api/xinyi/operation/badge */
+	saveBadge: (data: XinyiBadge) => http.post<XinyiId>('/api/xinyi/operation/badge', data),
 
-  /** 运营排行榜 GET /api/xinyi/operation/ranking */
-  ranking: () => http.get<XinyiRecord[]>('/api/xinyi/operation/ranking'),
+	/** 运营排行榜 GET /api/xinyi/operation/ranking */
+	ranking: () => http.get<XinyiRecord[]>('/api/xinyi/operation/ranking'),
 };

@@ -47,6 +47,7 @@ public static class SqlSugarSetup
         };
 
         var dbOptions = App.GetConfig<DbConnectionOptions>("DbConnection", true);
+        DatabaseInitializationPolicy.EnsureSafe(dbOptions);
         dbOptions.ConnectionConfigs.ForEach(SetDbConfig);
 
         SqlSugarScope sqlSugar = new(dbOptions.ConnectionConfigs.Adapt<List<ConnectionConfig>>(), db =>

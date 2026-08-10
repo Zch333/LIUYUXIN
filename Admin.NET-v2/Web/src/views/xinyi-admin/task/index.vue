@@ -20,7 +20,9 @@
 			</el-table-column>
 			<el-table-column prop="version" label="版本" width="100" />
 			<el-table-column label="启用" width="90" align="center">
-				<template #default="{ row }"><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template>
+				<template #default="{ row }"
+					><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template
+				>
 			</el-table-column>
 			<el-table-column label="操作" width="150" fixed="right">
 				<template #default="{ row }">
@@ -61,23 +63,27 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiTask } from '/@/api/xinyi';
 
 // 任务类型与后端 XyTaskTypeEnum 对齐
 const taskTypes = [
-	{ label: 'N-back', value: 1 }, { label: '情绪Stroop', value: 2 }, { label: '空间导航', value: 3 },
-	{ label: '数字倒背', value: 4 }, { label: '情绪日志', value: 5 }, { label: '主动对照阅读', value: 6 },
+	{ label: 'N-back', value: 1 },
+	{ label: '情绪Stroop', value: 2 },
+	{ label: '空间导航', value: 3 },
+	{ label: '数字倒背', value: 4 },
+	{ label: '情绪日志', value: 5 },
+	{ label: '主动对照阅读', value: 6 },
 ];
 const taskTypeText = (v: number) => taskTypes.find((t) => t.value === v)?.label ?? v;
 
 const loading = ref(false);
 const saving = ref(false);
-const rows = ref<any[]>([]);
+const rows = ref<XinyiTask[]>([]);
 const total = ref(0);
 const visible = ref(false);
 const formRef = ref<FormInstance>();
 const query = reactive({ page: 1, pageSize: 20, keyword: '' });
-const form = reactive<any>({ id: 0, name: '', taskType: 1, version: 'v1.0', paramsJson: '{"totalTrials":20}', difficultyRuleJson: '{}', isEnabled: true });
+const form = reactive<XinyiTask>({ id: 0, name: '', taskType: 1, version: 'v1.0', paramsJson: '{"totalTrials":20}', difficultyRuleJson: '{}', isEnabled: true });
 const rules: FormRules = {
 	name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }],
 	taskType: [{ required: true, message: '请选择任务类型', trigger: 'change' }],
@@ -93,15 +99,22 @@ const load = async () => {
 		loading.value = false;
 	}
 };
-const reload = () => { query.page = 1; load(); };
-const onPage = (p: number) => { query.page = p; load(); };
+const reload = () => {
+	query.page = 1;
+	load();
+};
+const onPage = (p: number) => {
+	query.page = p;
+	load();
+};
 
-const openDialog = (row?: any) => {
+const openDialog = (row?: XinyiTask) => {
 	Object.assign(form, { id: 0, name: '', taskType: 1, version: 'v1.0', paramsJson: '{"totalTrials":20}', difficultyRuleJson: '{}', isEnabled: true }, row ?? {});
 	visible.value = true;
 };
 
-const remove = async (row: any) => {
+const remove = async (row: XinyiTask) => {
+	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除训练任务「${row.name}」？已有训练数据或计划引用时系统会拒绝删除。`, '删除任务', { type: 'warning' });
 	await xinyiApi.deleteTask(row.id);
 	ElMessage.success('任务已删除');
@@ -110,15 +123,19 @@ const remove = async (row: any) => {
 
 const validateJson = (text: string, label: string) => {
 	if (!text) return;
-	try { JSON.parse(text); } catch { throw new Error(`${label} 不是合法 JSON`); }
+	try {
+		JSON.parse(text);
+	} catch {
+		throw new Error(`${label} 不是合法 JSON`);
+	}
 };
 const save = async () => {
 	await formRef.value?.validate();
 	try {
 		validateJson(form.paramsJson, '任务参数JSON');
 		validateJson(form.difficultyRuleJson, '难度规则JSON');
-	} catch (e: any) {
-		ElMessage.error(e.message);
+	} catch (error: unknown) {
+		ElMessage.error(error instanceof Error ? error.message : 'JSON 配置校验失败');
 		return;
 	}
 	saving.value = true;

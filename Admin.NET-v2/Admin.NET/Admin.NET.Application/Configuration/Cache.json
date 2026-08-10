@@ -29,8 +29,8 @@
         // "10.10.0.124:26380"
       ],
       "MainPrefix": "adminNet:",
-      "Password": "123456",
-      "SentinelPassword": "adminNet",
+      "Password": "",
+      "SentinelPassword": "",
       "ServiceName": "adminNet",
       "SignalRChannelPrefix": "signalR:"
     }

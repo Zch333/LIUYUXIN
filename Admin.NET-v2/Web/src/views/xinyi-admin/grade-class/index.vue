@@ -99,8 +99,14 @@ const load = async () => {
 		loading.value = false;
 	}
 };
-const reload = () => { query.page = 1; load(); };
-const onPage = (p: number) => { query.page = p; load(); };
+const reload = () => {
+	query.page = 1;
+	load();
+};
+const onPage = (p: number) => {
+	query.page = p;
+	load();
+};
 
 const searchUsers = (keyword: string) => adminStore.loadUserOptions(keyword);
 

@@ -188,11 +188,18 @@ public class OperationAppService : IDynamicApiController, ITransient
     /// <param name="input">分页与关键字参数</param>
     /// <returns>勋章列表分页数据</returns>
     [HttpPost("badge/page"), DisplayName("心忆轻训勋章分页")]
-    public async Task<SqlSugarPagedList<XyBadge>> BadgePage(XyPageInput input)
+    public async Task<SqlSugarPagedList<XyBadgeOutput>> BadgePage(XyPageInput input)
     {
         return await _badgeRep.AsQueryable()
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Name.Contains(input.Keyword))
             .OrderByDescending(u => u.CreateTime)
+            .Select(u => new XyBadgeOutput
+            {
+                Id = u.Id,
+                Name = u.Name,
+                RuleJson = u.RuleJson,
+                IsEnabled = u.IsEnabled
+            })
             .ToPagedListAsync(input.Page, input.PageSize);
     }
 
@@ -202,16 +209,27 @@ public class OperationAppService : IDynamicApiController, ITransient
     /// <param name="input">勋章实体对象</param>
     /// <returns>保存成功的勋章Id</returns>
     [HttpPost("badge"), DisplayName("心忆轻训保存勋章")]
-    public async Task<long> SaveBadge(XyBadge input)
+    public async Task<long> SaveBadge(XyBadgeInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("勋章名称不能为空");
         if (input.Id > 0)
         {
-            await _badgeRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _badgeRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("勋章不存在");
+            existing.Name = input.Name;
+            existing.RuleJson = input.RuleJson;
+            existing.IsEnabled = input.IsEnabled;
+            await _badgeRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.Name, u.RuleJson, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
 
-        var newEntity = await _badgeRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _badgeRep.AsInsertable(new XyBadge
+        {
+            Name = input.Name,
+            RuleJson = input.RuleJson,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 

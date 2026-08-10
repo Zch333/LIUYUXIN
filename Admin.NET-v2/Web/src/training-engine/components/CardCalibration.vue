@@ -21,9 +21,7 @@
 	     - `computed(() => ...)` 返回一个只读的响应式引用（ref）
 	     - `devicePixelRatio` 是物理像素 / CSS 像素的比例，高清屏 > 1 -->
 	<div class="xy-calib">
-		<p class="xy-calib__tip">
-			请取出一张标准银行卡/校园卡贴在屏幕上，拖动滑块使蓝色矩形与卡片<strong>完全等大</strong>后点击"完成校准"。
-		</p>
+		<p class="xy-calib__tip">请取出一张标准银行卡/校园卡贴在屏幕上，拖动滑块使蓝色矩形与卡片<strong>完全等大</strong>后点击"完成校准"。</p>
 		<div class="xy-calib__card" :style="{ width: rectWidthPx + 'px', height: rectHeightPx + 'px' }">
 			<span class="xy-calib__hint">≈ {{ (rectWidthPx / (pixelsPerMmPreview || 1)).toFixed(1) }} mm 宽</span>
 		</div>
@@ -53,13 +51,7 @@
  *   - 在模板中会自动解包，不需要 `.value`
  */
 import { computed, ref } from 'vue';
-import {
-	ID1_CARD_WIDTH_MM,
-	ID1_CARD_HEIGHT_MM,
-	computePixelsPerMm,
-	noneCalibration,
-	type CalibrationSnapshot,
-} from '../core/calibration';
+import { ID1_CARD_WIDTH_MM, ID1_CARD_HEIGHT_MM, computePixelsPerMm, noneCalibration, type CalibrationSnapshot } from '../core/calibration';
 
 /** 本组件向外 emit 校准结果，父组件负责持久化存储 */
 const emit = defineEmits<{ (e: 'done', snapshot: CalibrationSnapshot): void }>();

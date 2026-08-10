@@ -21,11 +21,7 @@
 import { xinyiApi, type XinyiRecord } from '/@/api/xinyi';
 import { parseRecommendedDifficulty, type BackendDifficultyRecommendation } from '../core/adaptive';
 import { now } from '../core/clock';
-import {
-	optionalLosslessXinyiId,
-	requireLosslessXinyiId,
-	type LosslessXinyiId,
-} from '/@/utils/xinyi-id';
+import { optionalLosslessXinyiId, requireLosslessXinyiId, type LosslessXinyiId } from '/@/utils/xinyi-id';
 import { summarizeTrials } from '../core/scoring';
 import type { XyTrial } from '../types/trial';
 import { ensureTrialSigningAvailable, ensureTrialSigningEnvironment, signTrials } from './integrity';
@@ -84,11 +80,8 @@ export const startTrainingSession = async (taskType: number, taskId: unknown = 0
 	const requestedTaskId = optionalLosslessXinyiId(taskId, 'taskId');
 	const session = await xinyiApi.startSession({ taskId: requestedTaskId, taskType });
 	const record = session as XinyiRecord;
-	const recommendedDifficultyJson =
-		typeof record.recommendedDifficultyJson === 'string' ? record.recommendedDifficultyJson : undefined;
-	const sessionToken = ensureTrialSigningAvailable(
-		typeof record.sessionToken === 'string' ? record.sessionToken : undefined
-	);
+	const recommendedDifficultyJson = typeof record.recommendedDifficultyJson === 'string' ? record.recommendedDifficultyJson : undefined;
+	const sessionToken = ensureTrialSigningAvailable(typeof record.sessionToken === 'string' ? record.sessionToken : undefined);
 	return {
 		sessionId: requireLosslessXinyiId(record.sessionId, 'sessionId'),
 		participantId: requireLosslessXinyiId(record.participantId, 'participantId'),
@@ -251,11 +244,7 @@ export const createManualTrial = (input: {
  * @param qualityTelemetry - 质控遥测数据（如各事件计数、帧率统计等）
  * @returns upload 是否成功（true=成功；false=已缓存待重试）
  */
-export const finishTrainingSession = async (
-	session: TrainingSessionContext,
-	trials: XyTrial[],
-	qualityTelemetry: Record<string, unknown> = {}
-) => {
+export const finishTrainingSession = async (session: TrainingSessionContext, trials: XyTrial[], qualityTelemetry: Record<string, unknown> = {}) => {
 	const summary = summarizeTrials(trials);
 	const sessionToken = ensureTrialSigningAvailable(session.sessionToken);
 	// v2 摘要须含质控标记 + 难度，与后端 XyTrialIntegrity.TrialDigest 同构

@@ -60,8 +60,14 @@ const load = async () => {
 		loading.value = false;
 	}
 };
-const reload = () => { query.page = 1; load(); };
-const onPage = (p: number) => { query.page = p; load(); };
+const reload = () => {
+	query.page = 1;
+	load();
+};
+const onPage = (p: number) => {
+	query.page = p;
+	load();
+};
 
 const approve = async (row: XinyiRecord, approved: boolean) => {
 	const action = approved ? '通过' : '拒绝';
@@ -78,8 +84,7 @@ const approve = async (row: XinyiRecord, approved: boolean) => {
 const isCompleted = (status: unknown) => Number(status) === 4 || status === 'Completed';
 // 审阅报告 P1-5：优先消费服务端权威 canDownload（完成态+文件就绪+未过期），缺失时回退本地判定
 const canDownload = (row: XinyiRecord) => (row.canDownload !== undefined ? !!row.canDownload : isCompleted(row.status) && !!row.fileUrl);
-const statusText = (status: unknown) =>
-	({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '生成中', 4: '已完成', 5: '已关闭' })[Number(status)] ?? status;
+const statusText = (status: unknown) => ({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '生成中', 4: '已完成', 5: '已关闭' })[Number(status)] ?? status;
 const statusTag = (status: unknown) => {
 	if (Number(status) === 4) return 'success';
 	if (Number(status) === 2 || Number(status) === 5) return 'danger';

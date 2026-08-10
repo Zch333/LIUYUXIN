@@ -22,6 +22,7 @@
 <script lang="ts" setup name="xinyiClientToday">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import type { RouteLocationRaw } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
@@ -112,7 +113,7 @@ const goTraining = () => {
 };
 const goPrimaryAction = () => {
 	const trainingLocation = resolveTrainingLocation();
-	const map: Record<string, any> = {
+	const map: Record<string, RouteLocationRaw | undefined> = {
 		consent: '/xinyi/client/consent',
 		guardian: '/xinyi/client/consent',
 		device_check: '/xinyi/client/device-check',

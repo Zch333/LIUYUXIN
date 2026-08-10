@@ -54,11 +54,11 @@ import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiMetricGrid from '/@/components/xinyi/XinyiMetricGrid.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { researchApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
+import { researchApi, type XinyiId, type XinyiRecord, type XinyiResearchDataIntegrity } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const form = reactive({ projectId: undefined as XinyiId | undefined, lockReason: '' });
-const integrity = ref<any>({});
+const integrity = ref<Partial<XinyiResearchDataIntegrity>>({});
 const locks = ref<XinyiRecord[]>([]);
 
 const percent = (value: number) => `${Math.round((value ?? 0) * 100)}%`;
@@ -73,10 +73,7 @@ const metrics = computed(() => [
 const loadAll = async () => {
 	const projectId = tryLosslessXinyiId(form.projectId);
 	if (!projectId) return ElMessage.warning('请填写有效的项目ID');
-	const [integrityData, lockPage] = await Promise.all([
-		researchApi.dataIntegrity(projectId),
-		researchApi.dataLockPage({ page: 1, pageSize: 20, projectId }),
-	]);
+	const [integrityData, lockPage] = await Promise.all([researchApi.dataIntegrity(projectId), researchApi.dataLockPage({ page: 1, pageSize: 20, projectId })]);
 	integrity.value = integrityData ?? {};
 	locks.value = lockPage?.items ?? [];
 };

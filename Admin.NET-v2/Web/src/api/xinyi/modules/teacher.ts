@@ -26,48 +26,55 @@
  */
 
 import { http } from './base';
-import type { XinyiId, XinyiPageQuery, XinyiPageResult, XinyiRecord, XinyiTeacherClassOption } from '../types';
+import type {
+	XinyiId,
+	XinyiPageQuery,
+	XinyiPageResult,
+	XinyiRecord,
+	XinyiTeacherAttentionRow,
+	XinyiTeacherClassOption,
+	XinyiTeacherDashboard,
+	XinyiTeacherReferral,
+	XinyiTeacherWeeklyReport,
+} from '../types';
 
 export const teacherApi = {
-  /* ---- 驾驶舱 ---- */
+	/* ---- 驾驶舱 ---- */
 
-  /** 教师驾驶舱总览（班级数、学生数、今日完成率等） GET /api/xinyi/teacher/dashboard */
-  dashboard: () => http.get<XinyiRecord>('/api/xinyi/teacher/dashboard'),
+	/** 教师驾驶舱总览（班级数、学生数、今日完成率等） GET /api/xinyi/teacher/dashboard */
+	dashboard: () => http.get<XinyiTeacherDashboard>('/api/xinyi/teacher/dashboard'),
 
-  /* ---- 班级管理 ---- */
+	/* ---- 班级管理 ---- */
 
-  /** 获取教师所辖班级下拉列表（含各班级人数） GET /api/xinyi/teacher/class/options */
-  classOptions: () => http.get<XinyiTeacherClassOption[]>('/api/xinyi/teacher/class/options'),
-  /** 班级概况（训练完成率、参与度等） GET /api/xinyi/teacher/class/:id/summary */
-  classSummary: (id: XinyiId) => http.get<XinyiRecord>(`/api/xinyi/teacher/class/${id}/summary`),
-  /** 班级风险列表（需关注的学生） GET /api/xinyi/teacher/class/:id/risk-list */
-  classRiskList: (id: XinyiId) => http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/risk-list`),
-  /** 班级训练趋势（默认近 7 天完成率逐日数据） GET /api/xinyi/teacher/class/:id/training-trend */
-  classTrainingTrend: (id: XinyiId, days = 7) =>
-    http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/training-trend`, { days }),
+	/** 获取教师所辖班级下拉列表（含各班级人数） GET /api/xinyi/teacher/class/options */
+	classOptions: () => http.get<XinyiTeacherClassOption[]>('/api/xinyi/teacher/class/options'),
+	/** 班级概况（训练完成率、参与度等） GET /api/xinyi/teacher/class/:id/summary */
+	classSummary: (id: XinyiId) => http.get<XinyiRecord>(`/api/xinyi/teacher/class/${id}/summary`),
+	/** 班级风险列表（需关注的学生） GET /api/xinyi/teacher/class/:id/risk-list */
+	classRiskList: (id: XinyiId) => http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/risk-list`),
+	/** 班级训练趋势（默认近 7 天完成率逐日数据） GET /api/xinyi/teacher/class/:id/training-trend */
+	classTrainingTrend: (id: XinyiId, days = 7) => http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/training-trend`, { days }),
 
-  /* ---- 学生关注列表 ---- */
+	/* ---- 学生关注列表 ---- */
 
-  /** 重点关注学生列表（可筛选班级） GET /api/xinyi/teacher/attention-list */
-  attentionList: (classId?: XinyiId) =>
-    http.get<XinyiRecord[]>('/api/xinyi/teacher/attention-list', classId ? { classId } : undefined),
-  /** 不活跃学生列表（近期未训练） GET /api/xinyi/teacher/inactive-list */
-  inactiveList: (classId?: XinyiId) =>
-    http.get<XinyiRecord[]>('/api/xinyi/teacher/inactive-list', classId ? { classId } : undefined),
+	/** 重点关注学生列表（可筛选班级） GET /api/xinyi/teacher/attention-list */
+	attentionList: (classId?: XinyiId) => http.get<XinyiTeacherAttentionRow[]>('/api/xinyi/teacher/attention-list', classId ? { classId } : undefined),
+	/** 不活跃学生列表（近期未训练） GET /api/xinyi/teacher/inactive-list */
+	inactiveList: (classId?: XinyiId) => http.get<XinyiTeacherAttentionRow[]>('/api/xinyi/teacher/inactive-list', classId ? { classId } : undefined),
 
-  /* ---- 风险干预与转介 ---- */
+	/* ---- 风险干预与转介 ---- */
 
-  /** 记录风险处理动作 POST /api/xinyi/teacher/risk/handle */
-  handleRisk: (data: XinyiRecord) => http.post<void>('/api/xinyi/teacher/risk/handle', data),
-  /** 创建转介记录（转至心理老师/专业机构） POST /api/xinyi/teacher/referral/create */
-  createReferral: (data: XinyiRecord) => http.post<void>('/api/xinyi/teacher/referral/create', data),
-  /** 分页查询转介记录 POST /api/xinyi/teacher/referral/page */
-  referralPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/teacher/referral/page', data),
+	/** 记录风险处理动作 POST /api/xinyi/teacher/risk/handle */
+	handleRisk: (data: XinyiRecord) => http.post<void>('/api/xinyi/teacher/risk/handle', data),
+	/** 创建转介记录（转至心理老师/专业机构） POST /api/xinyi/teacher/referral/create */
+	createReferral: (data: XinyiRecord) => http.post<void>('/api/xinyi/teacher/referral/create', data),
+	/** 分页查询转介记录 POST /api/xinyi/teacher/referral/page */
+	referralPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiTeacherReferral>>('/api/xinyi/teacher/referral/page', data),
 
-  /* ---- 复测提醒与周报 ---- */
+	/* ---- 复测提醒与周报 ---- */
 
-  /** 需要自动复测的学生列表（如量表到期） GET /api/xinyi/teacher/recheck-reminders */
-  recheckReminders: (days = 7) => http.get<XinyiRecord[]>('/api/xinyi/teacher/recheck-reminders', { days }),
-  /** 教师周报（本周训练概况） GET /api/xinyi/teacher/weekly-report */
-  weeklyReport: () => http.get<XinyiRecord>('/api/xinyi/teacher/weekly-report'),
+	/** 需要自动复测的学生列表（如量表到期） GET /api/xinyi/teacher/recheck-reminders */
+	recheckReminders: (days = 7) => http.get<XinyiRecord[]>('/api/xinyi/teacher/recheck-reminders', { days }),
+	/** 教师周报（本周训练概况） GET /api/xinyi/teacher/weekly-report */
+	weeklyReport: () => http.get<XinyiTeacherWeeklyReport>('/api/xinyi/teacher/weekly-report'),
 };

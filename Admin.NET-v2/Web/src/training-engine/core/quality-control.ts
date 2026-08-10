@@ -106,8 +106,7 @@ export const snapshotQuality = (state: QualityState): QualityCounters => ({
  * @param reactionTimeMs - 反应时（毫秒）
  * @returns 计时是否有效
  */
-export const isValidTiming = (timingErrorMs: number, reactionTimeMs: number) =>
-	timingErrorMs < 80 && reactionTimeMs >= 120;
+export const isValidTiming = (timingErrorMs: number, reactionTimeMs: number) => timingErrorMs < 80 && reactionTimeMs >= 120;
 
 /**
  * 记录一次长帧事件。

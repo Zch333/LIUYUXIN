@@ -3,13 +3,13 @@
   "EventBus": {
     "EventSourceType": "Memory",
     "RabbitMQ": {
-      "UserName": "adminnet",
-      "Password": "adminnet++123456",
-      "HostName": "127.0.0.1",
+      "UserName": "",
+      "Password": "",
+      "HostName": "",
       "Port": 5672
     },
     "Kafka": {
-      "BootstrapServers": "10.11.186.152:9092"
+      "BootstrapServers": ""
     }
   }
 }

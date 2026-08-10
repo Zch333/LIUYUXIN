@@ -27,15 +27,7 @@
 			</el-table-column>
 		</el-table>
 
-		<el-pagination
-			class="xy-pager"
-			background
-			layout="total, prev, pager, next"
-			:total="total"
-			:current-page="query.page"
-			:page-size="query.pageSize"
-			@current-change="onPage"
-		/>
+		<el-pagination class="xy-pager" background layout="total, prev, pager, next" :total="total" :current-page="query.page" :page-size="query.pageSize" @current-change="onPage" />
 
 		<el-dialog v-model="visible" :title="form.id ? '编辑训练计划' : '新增训练计划'" width="640px" :close-on-click-modal="false">
 			<el-form ref="formRef" :model="form" :rules="rules" label-width="96px">

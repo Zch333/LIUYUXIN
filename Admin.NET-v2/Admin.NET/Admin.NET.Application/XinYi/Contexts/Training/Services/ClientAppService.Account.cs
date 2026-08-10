@@ -54,7 +54,7 @@ public partial class ClientAppService
     /// 获取当前学生的消息通知列表（含未读数量）。
     /// </summary>
     [HttpGet("notification/list"), DisplayName("心忆轻训学生消息列表")]
-    public Task<dynamic> NotificationList([FromQuery] XyPageInput input) => _accountService.NotificationList(input);
+    public Task<XyNotificationPageOutput> NotificationList([FromQuery] XyPageInput input) => _accountService.NotificationList(input);
 
     /// <summary>
     /// 标记指定消息为已读。

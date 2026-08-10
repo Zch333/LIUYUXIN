@@ -11,8 +11,8 @@
 <script lang="ts" setup name="xinyiComplianceAudit">
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiComplianceAuditEvent } from '/@/api/xinyi';
 
-const rows = ref<any[]>([]);
+const rows = ref<XinyiComplianceAuditEvent[]>([]);
 onMounted(async () => (rows.value = (await xinyiApi.complianceAuditPage({ page: 1, pageSize: 50 }))?.items ?? []));
 </script>

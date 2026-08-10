@@ -9,11 +9,11 @@
     // 应用Id
     "AppId": "XXXXXXXX",
     // 应用密钥
-    "AppKey": "XXX",
+    "AppKey": "",
     // 用户名称
     "UserName": "XXX",
     // 用户密码
-    "UserPassword": "XXXX@2024",
+    "UserPassword": "",
     // 语言代码
     "LanguageCode": "2052"
   }

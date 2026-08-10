@@ -18,10 +18,10 @@
 import { computed, onMounted, ref } from 'vue';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiTeacherWeeklyReport } from '/@/api/xinyi';
 
 const loading = ref(false);
-const report = ref<any>();
+const report = ref<XinyiTeacherWeeklyReport>();
 
 const rows = computed(() => {
 	const rate = Math.round((report.value?.trainingCompletionRate ?? 0) * 100);

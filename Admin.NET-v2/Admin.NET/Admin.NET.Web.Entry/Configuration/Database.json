@@ -1,22 +1,24 @@
 {
   "$schema": "https://gitee.com/dotnetchina/Furion/raw/v4/schemas/v4/furion-schema.json",
   "DbConnection": {
+    "AllowDangerousInitialization": false,
     "EnableConsoleSql": true,
     "ConnectionConfigs": [
       {
         "DbType": "PostgreSQL",
-        "ConnectionString": "Host=10.11.186.154;Port=5432;Database=xinyi;Username=postgres;Password=postgres;",
+        "ConnectionString": "",
         "DbSettings": {
-          "EnableInitDb": true,
+          "EnableInitDb": false,
+          "EnableInitView": false,
           "EnableDiffLog": false,
           "EnableUnderLine": false
         },
         "TableSettings": {
-          "EnableInitTable": true,
+          "EnableInitTable": false,
           "EnableIncreTable": false
         },
         "SeedSettings": {
-          "EnableInitSeed": true,
+          "EnableInitSeed": false,
           "EnableIncreSeed": false
         }
       }

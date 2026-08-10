@@ -51,7 +51,12 @@ export const buildNBackTrials = (nValue = 2, total = 20, random?: RandomGenerato
 	const trials: NBackStimulus[] = [];
 	for (let i = 0; i < total; i++) {
 		const shouldMatch = i >= nValue && rng() > 0.55;
-		const content = shouldMatch ? trials[i - nValue].content : pick(pool.filter((item) => item !== trials[i - nValue]?.content), rng);
+		const content = shouldMatch
+			? trials[i - nValue].content
+			: pick(
+					pool.filter((item) => item !== trials[i - nValue]?.content),
+					rng
+				);
 		trials.push({ content, isMatch: shouldMatch, correctCode: shouldMatch ? 'KeyJ' : 'KeyK' });
 	}
 	return trials;

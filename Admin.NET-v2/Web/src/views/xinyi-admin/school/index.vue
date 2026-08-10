@@ -60,16 +60,16 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiSchool } from '/@/api/xinyi';
 
 const loading = ref(false);
 const saving = ref(false);
-const rows = ref<any[]>([]);
+const rows = ref<XinyiSchool[]>([]);
 const total = ref(0);
 const visible = ref(false);
 const formRef = ref<FormInstance>();
 const query = reactive({ page: 1, pageSize: 20, keyword: '' });
-const form = reactive<any>({ id: 0, name: '', code: '', contactName: '', contactPhone: '', remark: '' });
+const form = reactive<XinyiSchool>({ id: 0, name: '', code: '', contactName: '', contactPhone: '', remark: '' });
 const rules: FormRules = {
 	name: [{ required: true, message: '请输入学校名称', trigger: 'blur' }],
 	code: [{ required: true, message: '请输入学校编码', trigger: 'blur' }],
@@ -99,7 +99,7 @@ const onSize = (s: number) => {
 	load();
 };
 
-const openDialog = (row?: any) => {
+const openDialog = (row?: XinyiSchool) => {
 	Object.assign(form, { id: 0, name: '', code: '', contactName: '', contactPhone: '', remark: '' }, row ?? {});
 	visible.value = true;
 };
@@ -117,7 +117,7 @@ const save = async () => {
 	}
 };
 
-const remove = async (row: any) => {
+const remove = async (row: XinyiSchool) => {
 	await ElMessageBox.confirm(`确认删除学校「${row.name}」？`, '提示', { type: 'warning' });
 	await xinyiApi.deleteSchool(row.id);
 	ElMessage.success('删除成功');

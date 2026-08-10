@@ -7,12 +7,12 @@
     "EnableMd5": false
   },
   "OSSProvider": {
-    "Enabled": true,
+    "Enabled": false,
     "Provider": "Minio",
-    "Endpoint": "10.11.186.152:9000",
+    "Endpoint": "",
     "Region": "",
-    "AccessKey": "miniodamin",
-    "SecretKey": "haiwei@123",
+    "AccessKey": "",
+    "SecretKey": "",
     "IsEnableHttps": false,
     "IsEnableCache": true,
     "Bucket": "admin.net",
@@ -20,9 +20,9 @@
   },
   "SSHProvider": {
     "Enabled": false,
-    "Host": "127.0.0.1",
+    "Host": "",
     "Port": 8222,
-    "Username": "sshuser",
-    "Password": "Password.1"
+    "Username": "",
+    "Password": ""
   }
 }

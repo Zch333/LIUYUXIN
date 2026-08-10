@@ -18,14 +18,7 @@
  */
 import type { LosslessXinyiId } from '/@/utils/xinyi-id';
 
-export type XyTaskKind =
-	| 'nback'
-	| 'emotional-stroop'
-	| 'spatial-span'
-	| 'digit-backward'
-	| 'emotion-log'
-	| 'control-reading'
-	| 'dot-probe';
+export type XyTaskKind = 'nback' | 'emotional-stroop' | 'spatial-span' | 'digit-backward' | 'emotion-log' | 'control-reading' | 'dot-probe';
 
 /**
  * 单次训练任务的配置参数。

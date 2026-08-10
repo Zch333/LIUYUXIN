@@ -21,40 +21,33 @@
 					</el-form-item>
 					<el-form-item label="学校/班级" required>
 						<el-form-item prop="schoolId">
-						<el-select
-							v-model="form.schoolId"
-							filterable
-							clearable
-							placeholder="选择学校"
-							style="width: 200px"
-							@change="onSchoolChange"
-						>
-							<el-option v-for="s in schools" :key="s.id" :label="s.name" :value="s.id" />
-						</el-select>
+							<el-select v-model="form.schoolId" filterable clearable placeholder="选择学校" style="width: 200px" @change="onSchoolChange">
+								<el-option v-for="s in schools" :key="s.id" :label="s.name" :value="s.id" />
+							</el-select>
 						</el-form-item>
 						<el-form-item prop="classId">
-						<el-select v-model="form.classId" filterable clearable placeholder="选择班级" style="width: 200px">
-							<el-option v-for="c in classOptions" :key="c.id" :label="c.name" :value="c.id" />
-						</el-select>
+							<el-select v-model="form.classId" filterable clearable placeholder="选择班级" style="width: 200px">
+								<el-option v-for="c in classOptions" :key="c.id" :label="c.name" :value="c.id" />
+							</el-select>
 						</el-form-item>
 					</el-form-item>
 					<el-form-item label="年级/性别/年龄" required>
 						<el-form-item prop="gradeName">
-						<el-select v-model="form.gradeName" clearable filterable placeholder="年级" style="width: 140px">
-							<el-option v-for="item in gradeOptions" :key="item" :label="item" :value="item" />
-						</el-select>
+							<el-select v-model="form.gradeName" clearable filterable placeholder="年级" style="width: 140px">
+								<el-option v-for="item in gradeOptions" :key="item" :label="item" :value="item" />
+							</el-select>
 						</el-form-item>
 						<el-form-item prop="gender">
-						<el-select v-model="form.gender" clearable placeholder="性别" style="width: 120px">
-							<el-option label="男" value="男" />
-							<el-option label="女" value="女" />
-							<el-option label="未采集" value="未采集" />
-						</el-select>
+							<el-select v-model="form.gender" clearable placeholder="性别" style="width: 120px">
+								<el-option label="男" value="男" />
+								<el-option label="女" value="女" />
+								<el-option label="未采集" value="未采集" />
+							</el-select>
 						</el-form-item>
 						<el-form-item prop="ageRange">
-						<el-select v-model="form.ageRange" clearable filterable placeholder="年龄段" style="width: 140px">
-							<el-option v-for="item in ageRangeOptions" :key="item" :label="item" :value="item" />
-						</el-select>
+							<el-select v-model="form.ageRange" clearable filterable placeholder="年龄段" style="width: 140px">
+								<el-option v-for="item in ageRangeOptions" :key="item" :label="item" :value="item" />
+							</el-select>
 						</el-form-item>
 					</el-form-item>
 					<el-form-item label="未成年人"><el-switch v-model="form.isMinor" /></el-form-item>
@@ -74,14 +67,20 @@
 					</el-upload>
 					<el-button v-auth="'xinyi:admin:account:import'" type="primary" icon="ele-Upload" @click="submitImport">导入账号</el-button>
 				</div>
-				<el-input v-model="importJson" type="textarea" :rows="4" placeholder='可粘贴 JSON 数组；项目/学校/班级 ID 必须是带引号的十进制字符串' />
+				<el-input v-model="importJson" type="textarea" :rows="4" placeholder="可粘贴 JSON 数组；项目/学校/班级 ID 必须是带引号的十进制字符串" />
 				<div class="xinyi-account-toolbar">
 					<el-button v-auth="'xinyi:admin:account:import'" icon="ele-DocumentCopy" @click="parseImportJson">从 JSON 填充</el-button>
 				</div>
 				<el-table :data="importRows" border>
-					<el-table-column label="账号" min-width="140"><template #default="{ row }"><el-input v-model="row.account" /></template></el-table-column>
-					<el-table-column label="姓名" min-width="120"><template #default="{ row }"><el-input v-model="row.realName" /></template></el-table-column>
-					<el-table-column label="被试编号" min-width="160"><template #default="{ row }"><el-input v-model="row.participantNo" placeholder="自动生成" /></template></el-table-column>
+					<el-table-column label="账号" min-width="140"
+						><template #default="{ row }"><el-input v-model="row.account" /></template
+					></el-table-column>
+					<el-table-column label="姓名" min-width="120"
+						><template #default="{ row }"><el-input v-model="row.realName" /></template
+					></el-table-column>
+					<el-table-column label="被试编号" min-width="160"
+						><template #default="{ row }"><el-input v-model="row.participantNo" placeholder="自动生成" /></template
+					></el-table-column>
 					<el-table-column label="项目" min-width="190">
 						<template #default="{ row }">
 							<el-select v-model="row.projectId" filterable placeholder="选择项目" @change="onImportProjectChange(row, $event)">
@@ -126,7 +125,9 @@
 							</el-select>
 						</template>
 					</el-table-column>
-					<el-table-column label="未成年人" width="100"><template #default="{ row }"><el-switch v-model="row.isMinor" /></template></el-table-column>
+					<el-table-column label="未成年人" width="100"
+						><template #default="{ row }"><el-switch v-model="row.isMinor" /></template
+					></el-table-column>
 				</el-table>
 			</el-tab-pane>
 
@@ -147,8 +148,12 @@
 					<el-table-column prop="participantNo" label="被试编号" min-width="180" />
 					<el-table-column prop="projectId" label="项目" width="90" />
 					<el-table-column prop="classId" label="班级" width="90" />
-					<el-table-column label="账号状态" width="100"><template #default="{ row }">{{ statusText(row.accountStatus) }}</template></el-table-column>
-					<el-table-column label="被试状态" width="110"><template #default="{ row }">{{ participantStatusText(row.status) }}</template></el-table-column>
+					<el-table-column label="账号状态" width="100"
+						><template #default="{ row }">{{ statusText(row.accountStatus) }}</template></el-table-column
+					>
+					<el-table-column label="被试状态" width="110"
+						><template #default="{ row }">{{ participantStatusText(row.status) }}</template></el-table-column
+					>
 					<el-table-column label="操作" width="260" fixed="right">
 						<template #default="{ row }">
 							<el-button link type="primary" @click="checkReadiness(row.id)">检查</el-button>
@@ -158,7 +163,15 @@
 						</template>
 					</el-table-column>
 				</el-table>
-				<el-pagination class="xinyi-account-pager" background layout="total, prev, pager, next" :total="participantTotal" :current-page="query.page" :page-size="query.pageSize" @current-change="onParticipantPage" />
+				<el-pagination
+					class="xinyi-account-pager"
+					background
+					layout="total, prev, pager, next"
+					:total="participantTotal"
+					:current-page="query.page"
+					:page-size="query.pageSize"
+					@current-change="onParticipantPage"
+				/>
 			</el-tab-pane>
 
 			<el-tab-pane label="开户就绪" name="readiness">
@@ -192,14 +205,7 @@ import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import AccountReadinessPanel from './components/AccountReadinessPanel.vue';
 import CandidateAccountLinkPanel from './components/CandidateAccountLinkPanel.vue';
 import { useAccountProvisioningOptions } from '/@/composables/xinyi/useAccountProvisioningOptions';
-import {
-	adminApi,
-	type XinyiAccountCreateInput,
-	type XinyiAccountImportRow,
-	type XinyiAccountReadiness,
-	type XinyiId,
-	type XinyiRecord,
-} from '/@/api/xinyi';
+import { adminApi, type XinyiAccountCreateInput, type XinyiAccountImportRow, type XinyiAccountReadiness, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 import { requireLosslessXinyiId, sameLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const activeTab = ref('single');
@@ -243,9 +249,9 @@ const singleRules: FormRules<XinyiAccountCreateInput> = {
 	ageRange: [{ required: true, message: '请选择年龄段', trigger: 'change' }],
 };
 
-const statusText = (value: number) => ({ 1: '启用', 2: '禁用' }[value] ?? value ?? '-');
+const statusText = (value: number) => ({ 1: '启用', 2: '禁用' })[value] ?? value ?? '-';
 const participantStatusText = (value: number) =>
-	({ 0: '待首次登录', 1: '待知情同意', 2: '待基线测评', 3: '训练中', 4: '暂停训练', 5: '已退出', 6: '已失访', 7: '已完成', 8: '已冻结' }[value] ?? value ?? '-');
+	({ 0: '待首次登录', 1: '待知情同意', 2: '待基线测评', 3: '训练中', 4: '暂停训练', 5: '已退出', 6: '已失访', 7: '已完成', 8: '已冻结' })[value] ?? value ?? '-';
 
 const showProvisionResult = (rows: XinyiRecord[], failures: XinyiRecord[] = []) => {
 	provisionRows.value = rows;
@@ -342,10 +348,15 @@ const parseImportJson = () => {
 	}
 };
 
-const stringValue = (row: Record<string, unknown>, keys: string[]) => keys.map((key) => row[key]).find((value) => value !== undefined && value !== null && String(value).trim() !== '')?.toString().trim() ?? '';
+const stringValue = (row: Record<string, unknown>, keys: string[]) =>
+	keys
+		.map((key) => row[key])
+		.find((value) => value !== undefined && value !== null && String(value).trim() !== '')
+		?.toString()
+		.trim() ?? '';
 const idValue = (row: Record<string, unknown>, keys: string[], fallback: XinyiId | null) => {
 	const value = keys.map((key) => row[key]).find((item) => item !== undefined && item !== null && String(item).trim() !== '');
-	return value === undefined ? fallback ?? null : requireLosslessXinyiId(value, keys[0]);
+	return value === undefined ? (fallback ?? null) : requireLosslessXinyiId(value, keys[0]);
 };
 
 const loadExcelFile = async (file: UploadFile) => {
@@ -403,7 +414,7 @@ const onSelectionChange = (rows: XinyiRecord[]) => {
 	selectedIds.value = rows.map((row) => requireLosslessXinyiId(row.id, 'participantId'));
 };
 
-const lifecycleIds = (ids?: XinyiId[]) => ids && ids.length > 0 ? ids : selectedIds.value;
+const lifecycleIds = (ids?: XinyiId[]) => (ids && ids.length > 0 ? ids : selectedIds.value);
 
 const resetPassword = async (ids?: XinyiId[]) => {
 	const participantIds = lifecycleIds(ids);

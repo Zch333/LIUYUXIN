@@ -56,7 +56,7 @@
 | SDK 可用 | `dotnet --version` → **10.0.302**（计划写 10.0.301 为 patch 漂移，非阻断） | L2 | 命令输出 |
 | XinYi 单测绿 | `dotnet test ... --filter FullyQualifiedName~XinYi` → **Passed 349 / Failed 0 / Skipped 3** | L3 | 命令输出 |
 | Application 可构建 | `dotnet build ...Application.csproj -f net10.0` → **0 error** | L2 | 历史会话输出 |
-| 测试库网络 | `10.11.186.154:5432/6379` → 可达（会话内 Test-NetConnection） | L4 前置 | 会话记录 |
+| 测试库网络 | 由环境所有者提供的 PostgreSQL/Redis 地址可达（会话内 Test-NetConnection，证据中不记录凭据） | L4 前置 | 会话记录 |
 | DB 连接成功 | 后端日志「数据库连接成功」 | L4 前置 | 会话日志 |
 | 学生登录 | SM2 加密密码 + `/api/sysAuth/login` → code 200 | L4 | 会话脚本 |
 | me/today/consent/scale/ranking/report | 在 ClearFilter 修复后 → code 200 | L4 | 会话脚本 |

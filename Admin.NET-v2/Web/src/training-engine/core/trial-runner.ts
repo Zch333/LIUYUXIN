@@ -1,12 +1,6 @@
 import { now } from './clock';
 import { scheduleStimulus, waitStimulusDuration } from './scheduler';
-import {
-	isValidTiming,
-	qualityEventReasons,
-	recordLongFrame,
-	snapshotQuality,
-	type QualityState,
-} from './quality-control';
+import { isValidTiming, qualityEventReasons, recordLongFrame, snapshotQuality, type QualityState } from './quality-control';
 import { waitForKeyResponse } from '../runtime/keyboard';
 import type { XyTrial } from '../types/trial';
 import type { LosslessXinyiId } from '/@/utils/xinyi-id';
@@ -93,9 +87,7 @@ export async function runKeyTrial(options: RunKeyTrialOptions): Promise<XyTrial>
 	options.show();
 
 	// step 4: 维持刺激呈现并监测长帧
-	await waitStimulusDuration(options.stimulusDurationMs, (frameDurationMs) =>
-		recordLongFrame(options.quality, frameDurationMs)
-	);
+	await waitStimulusDuration(options.stimulusDurationMs, (frameDurationMs) => recordLongFrame(options.quality, frameDurationMs));
 
 	// step 5: 监听键盘响应（合法按键或超时）
 	const response = await waitForKeyResponse(options.validCodes, actualShowTime, options.responseWindowMs);

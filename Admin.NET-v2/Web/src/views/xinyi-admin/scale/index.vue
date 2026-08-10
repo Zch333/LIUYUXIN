@@ -23,7 +23,9 @@
 				</template>
 			</el-table-column>
 			<el-table-column label="启用" width="90" align="center">
-				<template #default="{ row }"><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template>
+				<template #default="{ row }"
+					><el-tag :type="row.isEnabled ? 'success' : 'info'">{{ row.isEnabled ? '启用' : '停用' }}</el-tag></template
+				>
 			</el-table-column>
 			<el-table-column label="操作" width="190" fixed="right">
 				<template #default="{ row }">
@@ -127,16 +129,16 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiScale, type XinyiScaleOption, type XinyiScaleQuestion } from '/@/api/xinyi';
 
 const loading = ref(false);
 const saving = ref(false);
-const rows = ref<any[]>([]);
+const rows = ref<XinyiScale[]>([]);
 const total = ref(0);
 const visible = ref(false);
 const formRef = ref<FormInstance>();
 const query = reactive({ page: 1, pageSize: 20, keyword: '' });
-const form = reactive<any>({ id: 0, name: '', code: '', version: 'v1.0', scoringRuleJson: '{}', isEnabled: true });
+const form = reactive<XinyiScale>({ id: 0, name: '', code: '', version: 'v1.0', scoringRuleJson: '{}', isEnabled: true });
 const rules: FormRules = {
 	name: [{ required: true, message: '请输入量表名称', trigger: 'blur' }],
 	code: [{ required: true, message: '请输入量表编码', trigger: 'blur' }],
@@ -149,14 +151,14 @@ const questionVisible = ref(false);
 const optionVisible = ref(false);
 const savingQuestion = ref(false);
 const savingOption = ref(false);
-const selectedScale = ref<any>();
-const selectedQuestion = ref<any>();
-const questions = ref<any[]>([]);
-const options = ref<any[]>([]);
+const selectedScale = ref<XinyiScale>();
+const selectedQuestion = ref<XinyiScaleQuestion>();
+const questions = ref<XinyiScaleQuestion[]>([]);
+const options = ref<XinyiScaleOption[]>([]);
 const questionFormRef = ref<FormInstance>();
 const optionFormRef = ref<FormInstance>();
-const questionForm = reactive<any>({ id: 0, scaleId: 0, sortNo: 1, questionText: '', dimension: '', isReverseScored: false });
-const optionForm = reactive<any>({ id: 0, questionId: 0, sortNo: 1, optionText: '', score: 0 });
+const questionForm = reactive<XinyiScaleQuestion>({ id: 0, scaleId: 0, sortNo: 1, questionText: '', dimension: '', isReverseScored: false });
+const optionForm = reactive<XinyiScaleOption>({ id: 0, questionId: 0, sortNo: 1, optionText: '', score: 0 });
 const questionRules: FormRules = {
 	sortNo: [{ required: true, message: '请输入题号', trigger: 'change' }],
 	questionText: [{ required: true, message: '请输入题干', trigger: 'blur' }],
@@ -177,24 +179,34 @@ const load = async () => {
 		loading.value = false;
 	}
 };
-const reload = () => { query.page = 1; load(); };
-const onPage = (p: number) => { query.page = p; load(); };
+const reload = () => {
+	query.page = 1;
+	load();
+};
+const onPage = (p: number) => {
+	query.page = p;
+	load();
+};
 
-const openDialog = (row?: any) => {
+const openDialog = (row?: XinyiScale) => {
 	Object.assign(form, { id: 0, name: '', code: '', version: 'v1.0', scoringRuleJson: '{}', isEnabled: true }, row ?? {});
 	visible.value = true;
 };
 
 const validateJson = (text: string, label: string) => {
 	if (!text) return;
-	try { JSON.parse(text); } catch { throw new Error(`${label} 不是合法 JSON`); }
+	try {
+		JSON.parse(text);
+	} catch {
+		throw new Error(`${label} 不是合法 JSON`);
+	}
 };
 const save = async () => {
 	await formRef.value?.validate();
 	try {
 		validateJson(form.scoringRuleJson, '计分规则JSON');
-	} catch (e: any) {
-		ElMessage.error(e.message);
+	} catch (error: unknown) {
+		ElMessage.error(error instanceof Error ? error.message : '计分规则校验失败');
 		return;
 	}
 	saving.value = true;
@@ -208,14 +220,15 @@ const save = async () => {
 	}
 };
 
-const removeScale = async (row: any) => {
+const removeScale = async (row: XinyiScale) => {
+	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除量表「${row.name}」？已有答卷时系统会拒绝删除。`, '删除量表', { type: 'warning' });
 	await xinyiApi.deleteScale(row.id);
 	ElMessage.success('量表已删除');
 	await load();
 };
 
-const openQuestionDrawer = async (row: any) => {
+const openQuestionDrawer = async (row: XinyiScale) => {
 	selectedScale.value = row;
 	selectedQuestion.value = undefined;
 	options.value = [];
@@ -240,7 +253,7 @@ const loadQuestions = async () => {
 	}
 };
 
-const selectQuestion = async (row?: any) => {
+const selectQuestion = async (row?: XinyiScaleQuestion) => {
 	selectedQuestion.value = row;
 	options.value = [];
 	if (!row?.id) return;
@@ -252,16 +265,20 @@ const selectQuestion = async (row?: any) => {
 	}
 };
 
-const openQuestionDialog = (row?: any) => {
+const openQuestionDialog = (row?: XinyiScaleQuestion) => {
 	if (!selectedScale.value?.id) return;
-	Object.assign(questionForm, {
-		id: 0,
-		scaleId: selectedScale.value.id,
-		sortNo: questions.value.length + 1,
-		questionText: '',
-		dimension: '',
-		isReverseScored: false,
-	}, row ?? {});
+	Object.assign(
+		questionForm,
+		{
+			id: 0,
+			scaleId: selectedScale.value.id,
+			sortNo: questions.value.length + 1,
+			questionText: '',
+			dimension: '',
+			isReverseScored: false,
+		},
+		row ?? {}
+	);
 	questionVisible.value = true;
 };
 
@@ -279,7 +296,8 @@ const saveQuestion = async () => {
 	}
 };
 
-const removeQuestion = async (row: any) => {
+const removeQuestion = async (row: XinyiScaleQuestion) => {
+	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除第 ${row.sortNo} 题？已有答题数据时系统会拒绝删除。`, '删除题目', { type: 'warning' });
 	await xinyiApi.deleteScaleQuestion(row.id);
 	ElMessage.success('题目已删除');
@@ -288,15 +306,19 @@ const removeQuestion = async (row: any) => {
 	await load();
 };
 
-const openOptionDialog = (row?: any) => {
+const openOptionDialog = (row?: XinyiScaleOption) => {
 	if (!selectedQuestion.value?.id) return;
-	Object.assign(optionForm, {
-		id: 0,
-		questionId: selectedQuestion.value.id,
-		sortNo: options.value.length + 1,
-		optionText: '',
-		score: 0,
-	}, row ?? {});
+	Object.assign(
+		optionForm,
+		{
+			id: 0,
+			questionId: selectedQuestion.value.id,
+			sortNo: options.value.length + 1,
+			optionText: '',
+			score: 0,
+		},
+		row ?? {}
+	);
 	optionVisible.value = true;
 };
 
@@ -314,7 +336,8 @@ const saveOption = async () => {
 	}
 };
 
-const removeOption = async (row: any) => {
+const removeOption = async (row: XinyiScaleOption) => {
+	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除选项「${row.optionText}」？已有答题数据时系统会拒绝删除。`, '删除选项', { type: 'warning' });
 	await xinyiApi.deleteScaleOption(row.id);
 	ElMessage.success('选项已删除');

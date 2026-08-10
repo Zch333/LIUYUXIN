@@ -45,11 +45,29 @@ public partial class ResearchAppService
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
-        // 动态统计项目下的受试人数与团队成员数量
+        var pageProjectIds = page.Items.Select(item => item.Id).ToList();
+        var participantCounts = pageProjectIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _participantRep.AsQueryable()
+                    .Where(item => pageProjectIds.Contains(item.ProjectId))
+                    .GroupBy(item => item.ProjectId)
+                    .Select(item => new { ProjectId = item.ProjectId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.ProjectId, item => item.Count);
+        var memberCounts = pageProjectIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _projectMemberRep.AsQueryable()
+                    .Where(item => pageProjectIds.Contains(item.ProjectId))
+                    .GroupBy(item => item.ProjectId)
+                    .Select(item => new { ProjectId = item.ProjectId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.ProjectId, item => item.Count);
+
+        // 批量填充项目下的受试人数与团队成员数量。
         foreach (var item in page.Items)
         {
-            item.ParticipantCount = await _participantRep.AsQueryable().Where(u => u.ProjectId == item.Id).CountAsync();
-            item.MemberCount = await _projectMemberRep.AsQueryable().Where(u => u.ProjectId == item.Id).CountAsync();
+            item.ParticipantCount = participantCounts.GetValueOrDefault(item.Id);
+            item.MemberCount = memberCounts.GetValueOrDefault(item.Id);
         }
         return page;
     }

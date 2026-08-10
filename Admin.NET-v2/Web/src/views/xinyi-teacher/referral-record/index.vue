@@ -30,10 +30,10 @@ import { ElMessage } from 'element-plus';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId } from '/@/api/xinyi';
+import { xinyiApi, type XinyiId, type XinyiTeacherReferral } from '/@/api/xinyi';
 
 const loading = ref(false);
-const rows = ref<any[]>([]);
+const rows = ref<XinyiTeacherReferral[]>([]);
 const query = reactive({
 	keyword: '',
 	participantId: undefined as XinyiId | undefined,

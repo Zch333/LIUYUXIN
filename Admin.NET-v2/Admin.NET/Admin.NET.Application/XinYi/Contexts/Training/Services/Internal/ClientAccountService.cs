@@ -312,7 +312,7 @@ public sealed class ClientAccountService : ITransient
     /// <summary>
     /// 获取当前学生的消息通知列表（含未读数量）。
     /// </summary>
-    public async Task<dynamic> NotificationList(XyPageInput input)
+    public async Task<XyNotificationPageOutput> NotificationList(XyPageInput input)
     {
         input ??= new XyPageInput();
         var userId = _userManager.UserId;
@@ -322,9 +322,22 @@ public sealed class ClientAccountService : ITransient
         var page = await query
             .OrderBy(u => u.IsRead, OrderByType.Asc)
             .OrderBy(u => u.CreateTime, OrderByType.Desc)
+            .Select(u => new XyNotificationItemOutput
+            {
+                Id = u.Id,
+                Title = u.Title,
+                Content = u.Content,
+                IsRead = u.IsRead,
+                CreateTime = u.CreateTime
+            })
             .ToPagedListAsync(input.Page, input.PageSize);
         var unreadCount = await query.Where(u => !u.IsRead).CountAsync();
-        return new { items = page.Items, total = page.Total, unreadCount };
+        return new XyNotificationPageOutput
+        {
+            Items = page.Items.ToList(),
+            Total = page.Total,
+            UnreadCount = unreadCount
+        };
     }
 
     /// <summary>

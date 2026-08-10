@@ -70,6 +70,10 @@ export interface XinyiSchool {
 	id: XinyiId;
 	name: string;
 	code?: string;
+	contactName?: string;
+	contactPhone?: string;
+	remark?: string;
+	classCount?: number;
 }
 
 /** 班级信息（含教师/辅导员关联） */
@@ -438,4 +442,99 @@ export interface XinyiTeacherClassOption {
 	className: string;
 	schoolId: XinyiId;
 	participantCount: number;
+}
+
+export interface XinyiTeacherDashboard {
+	schoolParticipants: number;
+	classParticipants: number;
+	weeklyActiveRate: number;
+	averageCompletionRate: number;
+	attentionCount: number;
+	inactiveCount: number;
+	weeklyScaleCompletionRate: number;
+	pendingRisk: number;
+}
+
+export interface XinyiTeacherAttentionRow {
+	participantId: XinyiId;
+	participantNo: string;
+	riskLevel: number;
+	attentionReason: string;
+	inactiveDays: number;
+	lastTrainingDate?: string | null;
+}
+
+export interface XinyiTeacherWeeklyReport {
+	weekStart: string;
+	weekEnd: string;
+	totalParticipants: number;
+	trainedParticipants: number;
+	trainingCompletionRate: number;
+	riskHandledCount: number;
+	referralCount: number;
+	pendingRiskCount: number;
+	suggestion?: string;
+}
+
+export interface XinyiTeacherReferral {
+	id: XinyiId;
+	participantId: XinyiId;
+	participantNo: string;
+	alertId?: XinyiId | null;
+	referralTo: string;
+	remark?: string;
+	createTime: string;
+}
+
+export interface XinyiResearchScaleResponse {
+	id: XinyiId;
+	participantId: XinyiId;
+	scaleId: XinyiId;
+	timePoint: number;
+	totalScore: number;
+	feedback?: string;
+	submittedTime: string;
+}
+
+export interface XinyiResearchScaleAnswer {
+	id: XinyiId;
+	responseId: XinyiId;
+	questionId: XinyiId;
+	optionId?: XinyiId | null;
+	score: number;
+}
+
+export interface XinyiResearchDataIntegrity {
+	participantCount: number;
+	t0CompletedCount: number;
+	validTrialCount: number;
+	dataCompletenessRate: number;
+	isLockReady: boolean;
+	issues: string[];
+}
+
+export interface XinyiComplianceAuditEvent {
+	id: XinyiId;
+	action: string;
+	summary: string;
+	eventTime: string;
+}
+
+export interface XinyiComplianceDownloadLog {
+	id: XinyiId;
+	exportJobId: XinyiId;
+	downloadUserId: XinyiId;
+	downloadTime: string;
+	ipAddress?: string;
+	status: number;
+	completedTime?: string | null;
+	transferredBytes: number;
+}
+
+export interface XinyiComplianceRiskAudit {
+	id: XinyiId;
+	participantId: XinyiId;
+	riskLevel: number;
+	triggerReason: string;
+	status: number;
 }

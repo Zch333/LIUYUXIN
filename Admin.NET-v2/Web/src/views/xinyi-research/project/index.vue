@@ -116,7 +116,7 @@ const roleOptions = [
 	{ label: '脱敏演示账号', value: 'xinyi_demo_viewer' },
 ];
 
-const statusText = (status: number) => ({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '处理中', 4: '已完成', 5: '已关闭' }[status] ?? status);
+const statusText = (status: number) => ({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '处理中', 4: '已完成', 5: '已关闭' })[status] ?? status;
 const roleText = (role: string) => roleOptions.find((item) => item.value === role)?.label ?? role;
 const formatDate = (value?: string) => (value ? value.slice(0, 10) : '-');
 

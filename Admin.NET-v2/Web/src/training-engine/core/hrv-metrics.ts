@@ -137,8 +137,12 @@ export const computeHrv = (rawRr: number[]): HrvResult => {
 	const artifactRatio = (rawRr.length - n) / rawRr.length;
 	if (!n) {
 		return {
-			meanHr: 0, sdnn: 0, rmssd: 0, pnn50: 0,
-			sampleCount: rawRr.length, acceptedCount: 0,
+			meanHr: 0,
+			sdnn: 0,
+			rmssd: 0,
+			pnn50: 0,
+			sampleCount: rawRr.length,
+			acceptedCount: 0,
 			artifactRatio: round(artifactRatio, 4),
 		};
 	}

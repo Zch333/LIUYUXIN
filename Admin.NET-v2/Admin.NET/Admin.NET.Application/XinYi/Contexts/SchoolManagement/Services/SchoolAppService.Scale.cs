@@ -45,9 +45,18 @@ public partial class SchoolAppService
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
-        // 动态统计各量表当前包含的题目数（避免在 SQL 中聚合影响分页排序）
+        var scaleIds = page.Items.Select(item => item.Id).ToList();
+        var questionCounts = scaleIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _scaleQuestionRep.AsQueryable()
+                    .Where(item => scaleIds.Contains(item.ScaleId))
+                    .GroupBy(item => item.ScaleId)
+                    .Select(item => new { ScaleId = item.ScaleId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.ScaleId, item => item.Count);
+
         foreach (var item in page.Items)
-            item.QuestionCount = await _scaleQuestionRep.AsQueryable().Where(q => q.ScaleId == item.Id).CountAsync();
+            item.QuestionCount = questionCounts.GetValueOrDefault(item.Id);
         return page;
     }
 
@@ -58,19 +67,32 @@ public partial class SchoolAppService
     /// <param name="input">量表实体，Id=0 时新增，Id>0 时更新</param>
     /// <returns>保存后的量表主键 Id</returns>
     [HttpPost("scale"), DisplayName("心忆轻训保存量表")]
-    public async Task<long> SaveScale(XyScale input)
+    public async Task<long> SaveScale(XyScaleInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Code))
             throw Oops.Oh("量表名称和编码不能为空");
 
         if (input.Id > 0)
         {
-            // 更新量表属性（名称、编码、维度配置等）
-            await _scaleRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _scaleRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("量表不存在");
+            existing.Name = input.Name;
+            existing.Code = input.Code;
+            existing.Version = input.Version;
+            existing.ScoringRuleJson = input.ScoringRuleJson;
+            existing.IsEnabled = input.IsEnabled;
+            await _scaleRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.Name, u.Code, u.Version, u.ScoringRuleJson, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        // 插入新量表
-        var newEntity = await _scaleRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _scaleRep.AsInsertable(new XyScale
+        {
+            Name = input.Name,
+            Code = input.Code,
+            Version = input.Version,
+            ScoringRuleJson = input.ScoringRuleJson,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -78,7 +100,7 @@ public partial class SchoolAppService
     /// 更新量表定义（委托给 SaveScale）。
     /// </summary>
     [HttpPut("scale"), DisplayName("心忆轻训更新量表")]
-    public Task<long> UpdateScale(XyScale input) => SaveScale(input);
+    public Task<long> UpdateScale(XyScaleInput input) => SaveScale(input);
 
     /// <summary>
     /// 删除量表。
@@ -131,9 +153,18 @@ public partial class SchoolAppService
             })
             .ToListAsync();
 
-        // 动态统计每个题目下的选项数量
+        var questionIds = list.Select(item => item.Id).ToList();
+        var optionCounts = questionIds.Count == 0
+            ? new Dictionary<long, int>()
+            : (await _scaleOptionRep.AsQueryable()
+                    .Where(item => questionIds.Contains(item.QuestionId))
+                    .GroupBy(item => item.QuestionId)
+                    .Select(item => new { QuestionId = item.QuestionId, Count = SqlFunc.AggregateCount(item.Id) })
+                    .ToListAsync())
+                .ToDictionary(item => item.QuestionId, item => item.Count);
+
         foreach (var item in list)
-            item.OptionCount = await _scaleOptionRep.AsQueryable().Where(u => u.QuestionId == item.Id).CountAsync();
+            item.OptionCount = optionCounts.GetValueOrDefault(item.Id);
         return list;
     }
 
@@ -143,7 +174,7 @@ public partial class SchoolAppService
     /// 而不允许修改 Id 等关键字段，保护已有数据的引用完整性。
     /// </summary>
     [HttpPost("scale/question"), DisplayName("心忆轻训保存量表题目")]
-    public async Task<long> SaveScaleQuestion(XyScaleQuestion input)
+    public async Task<long> SaveScaleQuestion(XyScaleQuestionInput input)
     {
         if (!await _scaleRep.IsAnyAsync(u => u.Id == input.ScaleId)) throw Oops.Oh("量表不存在");
         if (input.SortNo <= 0) throw Oops.Oh("题号必须大于0");
@@ -151,23 +182,29 @@ public partial class SchoolAppService
 
         if (input.Id > 0)
         {
-            // 如果已有答题数据，限制只更新题目属性（不改 Id 等关键字段）
-            if (await _scaleAnswerRep.IsAnyAsync(u => u.QuestionId == input.Id))
-            {
-                await _scaleQuestionRep.AsUpdateable(input)
-                    .UpdateColumns(u => new { u.SortNo, u.QuestionText, u.Dimension, u.IsReverseScored })
-                    .ExecuteCommandAsync();
-            }
+            var existing = await _scaleQuestionRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("量表题目不存在");
+            var hasAnswers = await _scaleAnswerRep.IsAnyAsync(u => u.QuestionId == input.Id);
+            if (!hasAnswers) existing.ScaleId = input.ScaleId;
+            existing.SortNo = input.SortNo;
+            existing.QuestionText = input.QuestionText;
+            existing.Dimension = input.Dimension;
+            existing.IsReverseScored = input.IsReverseScored;
+            var update = _scaleQuestionRep.AsUpdateable(existing);
+            if (hasAnswers)
+                await update.UpdateColumns(u => new { u.SortNo, u.QuestionText, u.Dimension, u.IsReverseScored }).ExecuteCommandAsync();
             else
-            {
-                // 无答题数据时可以全字段更新
-                await _scaleQuestionRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
-            }
+                await update.UpdateColumns(u => new { u.ScaleId, u.SortNo, u.QuestionText, u.Dimension, u.IsReverseScored }).ExecuteCommandAsync();
             return input.Id;
         }
 
-        // 新增题目
-        var newEntity = await _scaleQuestionRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _scaleQuestionRep.AsInsertable(new XyScaleQuestion
+        {
+            ScaleId = input.ScaleId,
+            SortNo = input.SortNo,
+            QuestionText = input.QuestionText,
+            Dimension = input.Dimension,
+            IsReverseScored = input.IsReverseScored
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -219,7 +256,7 @@ public partial class SchoolAppService
     /// 每个选项包含文本和分值，分值用于计算量表总分及各维度得分。
     /// </summary>
     [HttpPost("scale/option"), DisplayName("心忆轻训保存量表选项")]
-    public async Task<long> SaveScaleOption(XyScaleOption input)
+    public async Task<long> SaveScaleOption(XyScaleOptionInput input)
     {
         if (!await _scaleQuestionRep.IsAnyAsync(u => u.Id == input.QuestionId))
             throw Oops.Oh("量表题目不存在");
@@ -228,21 +265,27 @@ public partial class SchoolAppService
 
         if (input.Id > 0)
         {
-            // 如有答题数据引用，限制只更新文本、分值和排序
-            if (await _scaleAnswerRep.IsAnyAsync(u => u.OptionId == input.Id))
-            {
-                await _scaleOptionRep.AsUpdateable(input)
-                    .UpdateColumns(u => new { u.OptionText, u.Score, u.SortNo })
-                    .ExecuteCommandAsync();
-            }
+            var existing = await _scaleOptionRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("量表选项不存在");
+            var hasAnswers = await _scaleAnswerRep.IsAnyAsync(u => u.OptionId == input.Id);
+            if (!hasAnswers) existing.QuestionId = input.QuestionId;
+            existing.OptionText = input.OptionText;
+            existing.Score = input.Score;
+            existing.SortNo = input.SortNo;
+            var update = _scaleOptionRep.AsUpdateable(existing);
+            if (hasAnswers)
+                await update.UpdateColumns(u => new { u.OptionText, u.Score, u.SortNo }).ExecuteCommandAsync();
             else
-            {
-                await _scaleOptionRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
-            }
+                await update.UpdateColumns(u => new { u.QuestionId, u.OptionText, u.Score, u.SortNo }).ExecuteCommandAsync();
             return input.Id;
         }
 
-        var newEntity = await _scaleOptionRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _scaleOptionRep.AsInsertable(new XyScaleOption
+        {
+            QuestionId = input.QuestionId,
+            OptionText = input.OptionText,
+            Score = input.Score,
+            SortNo = input.SortNo
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 

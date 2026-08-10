@@ -34,7 +34,7 @@
     "WorkerPrefix": "adminnet_"
   },
   "Cryptogram": {
-    "StrongPassword": false,
+    "StrongPassword": true,
     "PasswordStrengthValidation": "^(?=.*\\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[~@#$%\\*-=:,\\\\?\\[\\]\\{}]).{6,16}$",
     "PasswordStrengthValidationMsg": "密码必须包含大小写字母、数字和特殊字符的组合，长度在6-16之间",
     "CryptoType": "SM2",

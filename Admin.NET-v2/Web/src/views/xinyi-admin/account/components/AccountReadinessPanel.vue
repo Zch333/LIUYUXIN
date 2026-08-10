@@ -18,12 +18,7 @@
 				</el-table-column>
 			</el-table>
 			<el-divider content-position="left">正常业务待办</el-divider>
-			<el-alert
-				v-if="readiness.workflowItems.length === 0"
-				type="success"
-				:closable="false"
-				title="当前没有待完成的学生流程步骤"
-			/>
+			<el-alert v-if="readiness.workflowItems.length === 0" type="success" :closable="false" title="当前没有待完成的学生流程步骤" />
 			<el-table v-else :data="readiness.workflowItems" border>
 				<el-table-column prop="code" label="流程编码" min-width="180" />
 				<el-table-column prop="message" label="待办事项" min-width="280" />

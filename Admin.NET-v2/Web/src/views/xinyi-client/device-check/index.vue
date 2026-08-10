@@ -91,7 +91,15 @@ const browserName = () => {
 	return 'Unknown';
 };
 
-const osName = () => (navigator as any).userAgentData?.platform || navigator.platform || 'Unknown';
+interface NavigatorWithUserAgentData extends Navigator {
+	userAgentData?: { platform?: string };
+}
+
+interface WindowWithWebkitAudio extends Window {
+	webkitAudioContext?: typeof AudioContext;
+}
+
+const osName = () => (navigator as NavigatorWithUserAgentData).userAgentData?.platform || navigator.platform || 'Unknown';
 
 const estimateFps = () =>
 	new Promise<number>((resolve) => {
@@ -110,7 +118,7 @@ const estimateFps = () =>
 	});
 
 const checkAudio = async () => {
-	const AudioContextCtor = window.AudioContext || (window as any).webkitAudioContext;
+	const AudioContextCtor = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
 	if (!AudioContextCtor) return false;
 	const ctx = new AudioContextCtor();
 	try {
@@ -161,15 +169,9 @@ const onKeyDown = (event: KeyboardEvent) => {
 	applyStaticChecks();
 };
 
-const isPassed = computed(() =>
-	result.fullscreenSupported &&
-	result.screenOk &&
-	result.keyboardOk &&
-	result.audioOk &&
-	result.online &&
-	result.networkLatencyMs > 0 &&
-	result.networkLatencyMs <= 2000 &&
-	result.fpsEstimate >= 30
+const isPassed = computed(
+	() =>
+		result.fullscreenSupported && result.screenOk && result.keyboardOk && result.audioOk && result.online && result.networkLatencyMs > 0 && result.networkLatencyMs <= 2000 && result.fpsEstimate >= 30
 );
 
 const resultLevel = computed(() => (isPassed.value ? 'Passed' : 'Failed'));

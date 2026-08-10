@@ -12,6 +12,12 @@ namespace Admin.NET.Core;
 public sealed class DbConnectionOptions : IConfigurableOptions<DbConnectionOptions>
 {
     /// <summary>
+    /// 是否显式允许执行建库、建表、增量结构或种子初始化。
+    /// 默认关闭，避免应用误连共享环境后改变持久化状态。
+    /// </summary>
+    public bool AllowDangerousInitialization { get; set; }
+
+    /// <summary>
     /// 启用控制台打印SQL
     /// </summary>
     public bool EnableConsoleSql { get; set; }
@@ -34,6 +40,69 @@ public sealed class DbConnectionOptions : IConfigurableOptions<DbConnectionOptio
                 dbConfig.ConfigId = SqlSugarConst.MainConfigId;
         }
     }
+}
+
+/// <summary>
+/// 数据库启动安全策略。
+/// </summary>
+public static class DatabaseInitializationPolicy
+{
+    /// <summary>
+    /// 在建立任何数据库连接前验证连接串和初始化授权。
+    /// </summary>
+    public static void EnsureSafe(DbConnectionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.ConnectionConfigs is not { Count: > 0 })
+            throw new InvalidOperationException("未配置数据库连接，应用已拒绝启动。");
+
+        if (options.ConnectionConfigs.Any(config => string.IsNullOrWhiteSpace(config.ConnectionString)))
+        {
+            throw new InvalidOperationException(
+                "数据库连接串未配置。请通过安全配置源或环境变量 DbConnection__ConnectionConfigs__0__ConnectionString 注入，禁止把凭据写入仓库。");
+        }
+
+        if (options.AllowDangerousInitialization)
+            return;
+
+        var dangerousConfigs = options.ConnectionConfigs
+            .Where(RequiresInitializationPermission)
+            .Select(config => string.IsNullOrWhiteSpace(config.DbNickName)
+                ? config.ConfigId?.ToString() ?? "Main"
+                : config.DbNickName)
+            .ToArray();
+
+        if (dangerousConfigs.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"数据库初始化未获显式授权，应用已拒绝启动。连接配置：{string.Join(", ", dangerousConfigs)}。" +
+                "仅在隔离环境完成备份与变更审批后，才可临时设置 DbConnection:AllowDangerousInitialization=true。");
+        }
+    }
+
+    private static bool RequiresInitializationPermission(DbConnectionConfig config) =>
+        config.DbSettings is
+        {
+            EnableInitDb: true
+        } or
+        {
+            EnableInitView: true
+        } ||
+        config.TableSettings is
+        {
+            EnableInitTable: true
+        } or
+        {
+            EnableIncreTable: true
+        } ||
+        config.SeedSettings is
+        {
+            EnableInitSeed: true
+        } or
+        {
+            EnableIncreSeed: true
+        };
 }
 
 /// <summary>

@@ -26,7 +26,19 @@
 
 import { http, resolveApiUrl } from './base';
 import { axiosInstance } from '/@/utils/axios-utils';
-import type { XinyiId, XinyiPageQuery, XinyiPageResult, XinyiProject, XinyiProjectMember, XinyiRctGroup, XinyiRctRandomizeInput, XinyiRecord } from '../types';
+import type {
+	XinyiId,
+	XinyiPageQuery,
+	XinyiPageResult,
+	XinyiProject,
+	XinyiProjectMember,
+	XinyiRctGroup,
+	XinyiRctRandomizeInput,
+	XinyiRecord,
+	XinyiResearchDataIntegrity,
+	XinyiResearchScaleAnswer,
+	XinyiResearchScaleResponse,
+} from '../types';
 
 export const researchApi = {
 	/* ---- 科研项目管理 ---- */
@@ -86,14 +98,14 @@ export const researchApi = {
 	/* ---- 量表作答数据 ---- */
 
 	/** 分页查询量表作答记录 POST /api/xinyi/research/scale/response/page */
-	scaleResponsePage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/research/scale/response/page', data),
+	scaleResponsePage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiResearchScaleResponse>>('/api/xinyi/research/scale/response/page', data),
 	/** 获取某次量表作答的题目答案详情 GET /api/xinyi/research/scale/response/:id/answers */
-	scaleAnswers: (id: XinyiId) => http.get<XinyiRecord[]>(`/api/xinyi/research/scale/response/${id}/answers`),
+	scaleAnswers: (id: XinyiId) => http.get<XinyiResearchScaleAnswer[]>(`/api/xinyi/research/scale/response/${id}/answers`),
 
 	/* ---- 数据完整性与锁库 ---- */
 
 	/** 数据完整性校验（检查缺失/异常数据） GET /api/xinyi/research/data-integrity */
-	dataIntegrity: (projectId: XinyiId) => http.get<XinyiRecord>('/api/xinyi/research/data-integrity', { projectId }),
+	dataIntegrity: (projectId: XinyiId) => http.get<XinyiResearchDataIntegrity>('/api/xinyi/research/data-integrity', { projectId }),
 	/** 锁定数据（锁库后原始数据不可修改） POST /api/xinyi/research/data-lock */
 	dataLock: (data: XinyiRecord) => http.post<XinyiRecord>('/api/xinyi/research/data-lock', data),
 	/** 分页查询数据锁记录 POST /api/xinyi/research/data-lock/page */

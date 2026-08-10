@@ -10,19 +10,10 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item label="申请原因" prop="reason">
-					<el-input
-						v-model="form.reason"
-						type="textarea"
-						:rows="4"
-						maxlength="500"
-						show-word-limit
-						placeholder="请说明申请原因（至少 5 个字）"
-					/>
+					<el-input v-model="form.reason" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="请说明申请原因（至少 5 个字）" />
 				</el-form-item>
 				<el-form-item>
-					<el-button v-auth="'xinyi:client:data-request'" type="primary" :loading="submitting" @click="submit">
-						提交申请
-					</el-button>
+					<el-button v-auth="'xinyi:client:data-request'" type="primary" :loading="submitting" @click="submit"> 提交申请 </el-button>
 				</el-form-item>
 			</el-form>
 		</XinyiSection>

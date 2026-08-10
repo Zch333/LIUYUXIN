@@ -15,7 +15,7 @@
 				<el-form-item label="内容"><el-input v-model="form.content" type="textarea" :rows="6" /></el-form-item>
 				<el-form-item label="启用"><el-switch v-model="form.isEnabled" /></el-form-item>
 			</el-form>
-		<template #footer><el-button v-auth="'xinyi:research:rct'" type="primary" @click="save">保存</el-button></template>
+			<template #footer><el-button v-auth="'xinyi:research:rct'" type="primary" @click="save">保存</el-button></template>
 		</el-dialog>
 	</XinyiSection>
 </template>

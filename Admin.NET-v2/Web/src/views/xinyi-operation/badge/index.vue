@@ -19,14 +19,7 @@
 				</template>
 			</el-table-column>
 		</el-table>
-		<el-pagination
-			v-if="total > 0"
-			v-model:current-page="query.page"
-			v-model:page-size="query.pageSize"
-			:total="total"
-			layout="total, prev, pager, next"
-			@current-change="load"
-		/>
+		<el-pagination v-if="total > 0" v-model:current-page="query.page" v-model:page-size="query.pageSize" :total="total" layout="total, prev, pager, next" @current-change="load" />
 
 		<el-dialog v-model="dialog" :title="form.id ? '编辑勋章' : '新增勋章'" width="520px">
 			<el-form :model="form" label-width="100px">

@@ -2,9 +2,9 @@
 	<ResearchLayout>
 		<XinyiSection title="训练数据" subtitle="Session 与 Trial 原始数据用于科研分析。">
 			<template #actions>
-			<XinyiIdInput v-model="query.projectId" clearable placeholder="项目ID" class="small-filter" @change="reload" />
-			<XinyiIdInput v-model="query.taskId" clearable placeholder="任务ID" class="small-filter" @change="reload" />
-			<XinyiIdInput v-model="query.participantId" clearable placeholder="被试ID" class="small-filter" @change="reload" />
+				<XinyiIdInput v-model="query.projectId" clearable placeholder="项目ID" class="small-filter" @change="reload" />
+				<XinyiIdInput v-model="query.taskId" clearable placeholder="任务ID" class="small-filter" @change="reload" />
+				<XinyiIdInput v-model="query.participantId" clearable placeholder="被试ID" class="small-filter" @change="reload" />
 				<el-select v-model="query.status" clearable placeholder="状态" class="small-filter" @change="reload">
 					<el-option label="进行中" :value="1" />
 					<el-option label="已完成" :value="2" />
@@ -26,15 +26,7 @@
 				<el-table-column prop="startTime" label="开始时间" min-width="170" />
 				<el-table-column prop="endTime" label="结束时间" min-width="170" />
 			</el-table>
-			<el-pagination
-				class="xy-pager"
-				background
-				layout="total, prev, pager, next"
-				:total="total"
-				:current-page="query.page"
-				:page-size="query.pageSize"
-				@current-change="onPage"
-			/>
+			<el-pagination class="xy-pager" background layout="total, prev, pager, next" :total="total" :current-page="query.page" :page-size="query.pageSize" @current-change="onPage" />
 		</XinyiSection>
 	</ResearchLayout>
 </template>

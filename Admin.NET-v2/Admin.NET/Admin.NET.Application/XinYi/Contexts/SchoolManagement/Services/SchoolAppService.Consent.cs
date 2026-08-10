@@ -47,10 +47,20 @@ public partial class SchoolAppService
     /// 获取知情同意模板详情（含完整正文内容）。
     /// </summary>
     [HttpGet("consent-template/{id:long}"), DisplayName("心忆轻训知情同意模板详情")]
-    public async Task<XyConsentTemplate> ConsentTemplateDetail(long id)
+    public async Task<XyConsentTemplateDetailOutput> ConsentTemplateDetail(long id)
     {
-        // 📘 ?? throw 是 C# 的空合并运算符+抛出异常的常用组合模式
-        return await _consentTemplateRep.GetByIdAsync(id) ?? throw Oops.Oh("知情同意模板不存在");
+        return await _consentTemplateRep.AsQueryable()
+            .Where(item => item.Id == id)
+            .Select(item => new XyConsentTemplateDetailOutput
+            {
+                Id = item.Id,
+                Title = item.Title,
+                Version = item.Version,
+                Content = item.Content,
+                IsEnabled = item.IsEnabled,
+                CreateTime = item.CreateTime
+            })
+            .FirstAsync() ?? throw Oops.Oh("知情同意模板不存在");
     }
 
     /// <summary>
@@ -62,7 +72,7 @@ public partial class SchoolAppService
     /// <returns>保存后的模板主键 Id</returns>
     [HttpPost("consent-template"), DisplayName("心忆轻训保存知情同意模板")]
     [UnitOfWork]
-    public async Task<long> SaveConsentTemplate(XyConsentTemplate input)
+    public async Task<long> SaveConsentTemplate(XyConsentTemplateInput input)
     {
         // 必填字段校验
         if (string.IsNullOrWhiteSpace(input.Title) || string.IsNullOrWhiteSpace(input.Content))
@@ -83,9 +93,13 @@ public partial class SchoolAppService
 
                 // 插入新版本，版本号自动递增（如 v1.0 → v1.1）
                 var newVersion = AutoIncrementVersion(existing.Version);
-                input.Version = newVersion;
-                input.Id = 0; // 重置 Id，让 SqlSugar 插入新记录
-                var newEntity = await _consentTemplateRep.AsInsertable(input).ExecuteReturnEntityAsync();
+                var newEntity = await _consentTemplateRep.AsInsertable(new XyConsentTemplate
+                {
+                    Title = input.Title,
+                    Version = newVersion,
+                    Content = input.Content,
+                    IsEnabled = input.IsEnabled
+                }).ExecuteReturnEntityAsync();
 
                 await WriteAdminAudit("ConsentTemplateVersioned", null, null,
                     $"知情同意模板版本更新：旧版本 {existing.Version}(Id={existing.Id}) 已归档，新版本 {newVersion}(Id={newEntity.Id}) 已启用");
@@ -93,14 +107,19 @@ public partial class SchoolAppService
             }
 
             // 内容未变，仅更新元数据（如启用状态、备注等）
-            await _consentTemplateRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            existing.IsEnabled = input.IsEnabled;
+            await _consentTemplateRep.AsUpdateable(existing).UpdateColumns(u => u.IsEnabled).ExecuteCommandAsync();
             return input.Id;
         }
 
         // 新增模板：录入伦理委员会审核通过的新版本
-        if (string.IsNullOrWhiteSpace(input.Version))
-            input.Version = "v1.0"; // 新模板默认从 v1.0 开始
-        var createdEntity = await _consentTemplateRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var createdEntity = await _consentTemplateRep.AsInsertable(new XyConsentTemplate
+        {
+            Title = input.Title,
+            Version = string.IsNullOrWhiteSpace(input.Version) ? "v1.0" : input.Version,
+            Content = input.Content,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return createdEntity.Id;
     }
 
@@ -109,7 +128,7 @@ public partial class SchoolAppService
     /// 正文变更仍走版本化归档逻辑（委托给 SaveConsentTemplate），不是单纯的字段覆盖。
     /// </summary>
     [HttpPut("consent-template"), DisplayName("心忆轻训更新知情同意模板")]
-    public Task<long> UpdateConsentTemplate(XyConsentTemplate input) => SaveConsentTemplate(input);
+    public Task<long> UpdateConsentTemplate(XyConsentTemplateInput input) => SaveConsentTemplate(input);
 
     /// <summary>
     /// 删除未被签署引用的知情同意模板。
@@ -184,9 +203,19 @@ public partial class SchoolAppService
     /// 获取家长授权记录详情。
     /// </summary>
     [HttpGet("guardian-consent/{id:long}"), DisplayName("心忆轻训家长授权详情")]
-    public async Task<XyGuardianConsent> GuardianConsentDetail(long id)
+    public async Task<XyGuardianConsentDetailOutput> GuardianConsentDetail(long id)
     {
-        return await _guardianConsentRep.GetByIdAsync(id) ?? throw Oops.Oh("家长授权记录不存在");
+        return await _guardianConsentRep.AsQueryable()
+            .Where(item => item.Id == id)
+            .Select(item => new XyGuardianConsentDetailOutput
+            {
+                Id = item.Id,
+                ParticipantId = item.ParticipantId,
+                GuardianName = item.GuardianName,
+                FileId = item.FileId,
+                Status = item.Status
+            })
+            .FirstAsync() ?? throw Oops.Oh("家长授权记录不存在");
     }
 
     /// <summary>
@@ -199,7 +228,7 @@ public partial class SchoolAppService
     /// 不再需要家长另行授权。因此 GuardianPending 状态自动跳转为确认。
     /// </remarks>
     [HttpPost("guardian-consent"), DisplayName("心忆轻训保存家长授权")]
-    public async Task<long> SaveGuardianConsent(XyGuardianConsent input)
+    public async Task<long> SaveGuardianConsent(XyGuardianConsentInput input)
     {
         // 基本校验
         if (input.ParticipantId <= 0) throw Oops.Oh("被试不能为空");
@@ -208,35 +237,49 @@ public partial class SchoolAppService
         var participant = await _participantRep.GetByIdAsync(input.ParticipantId) ?? throw Oops.Oh("被试不存在");
         
         // 成年被试无需等待家长授权，跳过 GuardianPending 状态
-        if (!participant.IsMinor && input.Status == XyConsentStatusEnum.GuardianPending)
-            input.Status = XyConsentStatusEnum.OfflineGuardianConfirmed;
+        var status = !participant.IsMinor && input.Status == XyConsentStatusEnum.GuardianPending
+            ? XyConsentStatusEnum.OfflineGuardianConfirmed
+            : input.Status;
 
+        long consentId;
         if (input.Id > 0)
         {
             // 更新已有授权记录：校验被试匹配，防止误操作
             var existing = await _guardianConsentRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("家长授权记录不存在");
             if (existing.ParticipantId != input.ParticipantId)
                 throw Oops.Oh("家长授权记录与被试不匹配");
-            await _guardianConsentRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            existing.GuardianName = input.GuardianName;
+            existing.FileId = input.FileId;
+            existing.Status = status;
+            await _guardianConsentRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.GuardianName, u.FileId, u.Status })
+                .ExecuteCommandAsync();
+            consentId = existing.Id;
         }
         else
         {
             // 新增授权记录
-            var newEntity = await _guardianConsentRep.AsInsertable(input).ExecuteReturnEntityAsync();
-            input.Id = newEntity.Id;
+            var newEntity = await _guardianConsentRep.AsInsertable(new XyGuardianConsent
+            {
+                ParticipantId = input.ParticipantId,
+                GuardianName = input.GuardianName,
+                FileId = input.FileId,
+                Status = status
+            }).ExecuteReturnEntityAsync();
+            consentId = newEntity.Id;
         }
 
         // 同步更新被试的监护人授权状态和入组状态
         // 如果知情同意+家长授权都通过，被试状态从 PendingConsent 转为已入组
-        await SyncGuardianConsentStatus(participant, input.Status);
-        return input.Id;
+        await SyncGuardianConsentStatus(participant, status);
+        return consentId;
     }
 
     /// <summary>
     /// 更新家长授权（委托给 SaveGuardianConsent）。
     /// </summary>
     [HttpPut("guardian-consent"), DisplayName("心忆轻训更新家长授权")]
-    public Task<long> UpdateGuardianConsent(XyGuardianConsent input) => SaveGuardianConsent(input);
+    public Task<long> UpdateGuardianConsent(XyGuardianConsentInput input) => SaveGuardianConsent(input);
 
     /// <summary>
     /// 删除家长授权记录。

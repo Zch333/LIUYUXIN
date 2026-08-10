@@ -64,7 +64,7 @@ export const sanitizeDifficulty = (difficultyLevel?: string): string => {
 /** 与 JS Math.round / .NET MidpointRounding.AwayFromZero 在非负 RT 上对齐 */
 export const roundReactionTimeMs = (reactionTimeMs: number): number => Math.round(reactionTimeMs);
 
-const flag = (value: boolean | undefined, defaultValue = false) => (value ?? defaultValue ? 1 : 0);
+const flag = (value: boolean | undefined, defaultValue = false) => ((value ?? defaultValue) ? 1 : 0);
 
 const deriveKey = async (sessionToken: string, sessionId: LosslessXinyiId): Promise<CryptoKey> => {
 	const ikm = await globalThis.crypto.subtle.importKey('raw', enc.encode(sessionToken), 'HKDF', false, ['deriveKey']);
@@ -86,12 +86,7 @@ const deriveKey = async (sessionToken: string, sessionId: LosslessXinyiId): Prom
  * 规范化 Trial 载荷。
  * 格式：sessionId|total|correct|idx:rt:correct:timeout:focus:hidden:fs:long:valid:diff;...
  */
-export const canonicalizeTrials = (
-	sessionId: LosslessXinyiId,
-	totalTrials: number,
-	correctTrials: number,
-	trials: TrialDigest[]
-): string => {
+export const canonicalizeTrials = (sessionId: LosslessXinyiId, totalTrials: number, correctTrials: number, trials: TrialDigest[]): string => {
 	const body = [...trials]
 		.sort((a, b) => a.trialIndex - b.trialIndex)
 		.map((t) => {
@@ -107,13 +102,7 @@ export const canonicalizeTrials = (
  * 计算 Trial 数据包 HMAC-SHA256 签名（小写 hex）。
  * 缺少令牌、Web Crypto 不可用或签名失败时抛错，禁止生成不可补传的无签名载荷。
  */
-export const signTrials = async (
-	sessionToken: string,
-	sessionId: LosslessXinyiId,
-	totalTrials: number,
-	correctTrials: number,
-	trials: TrialDigest[]
-): Promise<string> => {
+export const signTrials = async (sessionToken: string, sessionId: LosslessXinyiId, totalTrials: number, correctTrials: number, trials: TrialDigest[]): Promise<string> => {
 	ensureTrialSigningAvailable(sessionToken);
 	try {
 		const key = await deriveKey(sessionToken, sessionId);

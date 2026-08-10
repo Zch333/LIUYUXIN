@@ -1,13 +1,7 @@
 <template>
 	<ResearchLayout>
 		<XinyiSection title="HRV 生理记录" subtitle="WEB 手工填入（当前无法设备直连）。优先粘贴 RR 间期，系统即时预览并以后端复算入库。">
-			<el-alert
-				type="info"
-				:closable="false"
-				show-icon
-				title="HRV 仅供研究分析，非诊断依据；须被试已完成知情同意。学生端仅见「已记录/未记录」。"
-				style="margin-bottom: 12px"
-			/>
+			<el-alert type="info" :closable="false" show-icon title="HRV 仅供研究分析，非诊断依据；须被试已完成知情同意。学生端仅见「已记录/未记录」。" style="margin-bottom: 12px" />
 
 			<el-form :model="form" label-width="120px" style="max-width: 760px" class="xy-hrv-form">
 				<el-form-item label="项目ID">
@@ -25,13 +19,7 @@
 					</el-radio-group>
 				</el-form-item>
 				<el-form-item label="RR 间期(ms)">
-					<el-input
-						v-model="form.rrText"
-						type="textarea"
-						:rows="4"
-						placeholder="粘贴 RR 间期序列，毫秒，如：820, 812, 835, 800 ..."
-						@input="preview"
-					/>
+					<el-input v-model="form.rrText" type="textarea" :rows="4" placeholder="粘贴 RR 间期序列，毫秒，如：820, 812, 835, 800 ..." @input="preview" />
 					<div v-if="form.rrText" class="xy-hrv-preview">
 						<el-tag>MeanHR {{ metrics.meanHr }} bpm</el-tag>
 						<el-tag type="success">SDNN {{ metrics.sdnn }} ms</el-tag>
@@ -70,15 +58,7 @@
 				<el-table-column prop="captureSource" label="来源" width="120" />
 				<el-table-column prop="captureTime" label="采集时间" min-width="170" />
 			</el-table>
-			<el-pagination
-				class="xy-pager"
-				background
-				layout="total, prev, pager, next"
-				:total="total"
-				:current-page="query.page"
-				:page-size="query.pageSize"
-				@current-change="onPage"
-			/>
+			<el-pagination class="xy-pager" background layout="total, prev, pager, next" :total="total" :current-page="query.page" :page-size="query.pageSize" @current-change="onPage" />
 		</XinyiSection>
 	</ResearchLayout>
 </template>

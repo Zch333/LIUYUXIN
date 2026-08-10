@@ -39,7 +39,7 @@ public partial class SchoolAppService
     /// 保存或更新刺激材料。
     /// </summary>
     [HttpPost("stimulus"), DisplayName("心忆轻训保存刺激材料")]
-    public async Task<long> SaveStimulus(XyStimulusMaterial input)
+    public async Task<long> SaveStimulus(XyStimulusInput input)
     {
         if (input.TaskId <= 0) throw Oops.Oh("训练任务不能为空");
         if (string.IsNullOrWhiteSpace(input.MaterialType) || string.IsNullOrWhiteSpace(input.Content))
@@ -47,10 +47,25 @@ public partial class SchoolAppService
 
         if (input.Id > 0)
         {
-            await _stimulusRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _stimulusRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("刺激材料不存在");
+            existing.TaskId = input.TaskId;
+            existing.MaterialType = input.MaterialType;
+            existing.Content = input.Content;
+            existing.Valence = input.Valence;
+            existing.IsEnabled = input.IsEnabled;
+            await _stimulusRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.TaskId, u.MaterialType, u.Content, u.Valence, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        var newEntity = await _stimulusRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _stimulusRep.AsInsertable(new XyStimulusMaterial
+        {
+            TaskId = input.TaskId,
+            MaterialType = input.MaterialType,
+            Content = input.Content,
+            Valence = input.Valence,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -58,7 +73,7 @@ public partial class SchoolAppService
     /// 更新刺激材料（委托给 SaveStimulus）。
     /// </summary>
     [HttpPut("stimulus"), DisplayName("心忆轻训更新刺激材料")]
-    public Task<long> UpdateStimulus(XyStimulusMaterial input) => SaveStimulus(input);
+    public Task<long> UpdateStimulus(XyStimulusInput input) => SaveStimulus(input);
 
     /// <summary>
     /// 删除刺激材料。
@@ -82,12 +97,21 @@ public partial class SchoolAppService
     /// 通常是中性阅读材料（非情绪性内容），用于控制注意力接触的 placebo 效应。
     /// </summary>
     [HttpPost("content/page"), DisplayName("心忆轻训对照内容分页")]
-    public async Task<SqlSugarPagedList<XyControlContent>> ControlContentPage(XyPageInput input)
+    public async Task<SqlSugarPagedList<XyControlContentOutput>> ControlContentPage(XyPageInput input)
     {
         return await _controlContentRep.AsQueryable()
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Title.Contains(input.Keyword) || u.Content.Contains(input.Keyword))
             .OrderByDescending(u => u.CreateTime)
+            .Select(u => new XyControlContentOutput
+            {
+                Id = u.Id,
+                ProjectId = u.ProjectId,
+                Title = u.Title,
+                Content = u.Content,
+                IsEnabled = u.IsEnabled,
+                CreateTime = u.CreateTime
+            })
             .ToPagedListAsync(input.Page, input.PageSize);
     }
 
@@ -95,7 +119,7 @@ public partial class SchoolAppService
     /// 保存或更新对照阅读内容。
     /// </summary>
     [HttpPost("content"), DisplayName("心忆轻训保存对照内容")]
-    public async Task<long> SaveControlContent(XyControlContent input)
+    public async Task<long> SaveControlContent(XyControlContentInput input)
     {
         if (input.ProjectId <= 0) throw Oops.Oh("项目不能为空");
         if (string.IsNullOrWhiteSpace(input.Title) || string.IsNullOrWhiteSpace(input.Content))
@@ -103,10 +127,23 @@ public partial class SchoolAppService
 
         if (input.Id > 0)
         {
-            await _controlContentRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _controlContentRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("对照内容不存在");
+            existing.ProjectId = input.ProjectId;
+            existing.Title = input.Title;
+            existing.Content = input.Content;
+            existing.IsEnabled = input.IsEnabled;
+            await _controlContentRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.ProjectId, u.Title, u.Content, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        var newEntity = await _controlContentRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _controlContentRep.AsInsertable(new XyControlContent
+        {
+            ProjectId = input.ProjectId,
+            Title = input.Title,
+            Content = input.Content,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -114,7 +151,7 @@ public partial class SchoolAppService
     /// 更新对照内容（委托给 SaveControlContent）。
     /// </summary>
     [HttpPut("content"), DisplayName("心忆轻训更新对照内容")]
-    public Task<long> UpdateControlContent(XyControlContent input) => SaveControlContent(input);
+    public Task<long> UpdateControlContent(XyControlContentInput input) => SaveControlContent(input);
 
     /// <summary>
     /// 删除对照阅读内容。
@@ -153,7 +190,7 @@ public partial class SchoolAppService
     /// 规则条件以 JSON 格式存储，支持动态调整阈值而无需重新发版部署。
     /// </summary>
     [HttpPost("risk-rule"), DisplayName("心忆轻训保存风险规则")]
-    public async Task<long> SaveRiskRule(XyRiskRule input)
+    public async Task<long> SaveRiskRule(XyRiskRuleInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("规则名称不能为空");
         
@@ -162,10 +199,23 @@ public partial class SchoolAppService
 
         if (input.Id > 0)
         {
-            await _riskRuleRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _riskRuleRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("风险规则不存在");
+            existing.Name = input.Name;
+            existing.RiskLevel = input.RiskLevel;
+            existing.RuleJson = input.RuleJson;
+            existing.IsEnabled = input.IsEnabled;
+            await _riskRuleRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.Name, u.RiskLevel, u.RuleJson, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        var newEntity = await _riskRuleRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _riskRuleRep.AsInsertable(new XyRiskRule
+        {
+            Name = input.Name,
+            RiskLevel = input.RiskLevel,
+            RuleJson = input.RuleJson,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -173,7 +223,7 @@ public partial class SchoolAppService
     /// 更新风险规则（委托给 SaveRiskRule）。
     /// </summary>
     [HttpPut("risk-rule"), DisplayName("心忆轻训更新风险规则")]
-    public Task<long> UpdateRiskRule(XyRiskRule input) => SaveRiskRule(input);
+    public Task<long> UpdateRiskRule(XyRiskRuleInput input) => SaveRiskRule(input);
 
     /// <summary>
     /// 删除风险规则。

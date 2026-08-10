@@ -21,9 +21,9 @@
 <script lang="ts" setup name="xinyiComplianceDownloadLog">
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { xinyiApi, type XinyiComplianceDownloadLog } from '/@/api/xinyi';
 
-const rows = ref<any[]>([]);
+const rows = ref<XinyiComplianceDownloadLog[]>([]);
 // 下载终态：0=Started（验签通过、开始下发）1=Completed（完整到达）2=Aborted（中途断开）
 const statusText = (status: unknown) => ({ 0: '已开始', 1: '已完成', 2: '已中止' })[Number(status)] ?? status;
 const statusTag = (status: unknown) => (Number(status) === 1 ? 'success' : Number(status) === 2 ? 'danger' : 'info');

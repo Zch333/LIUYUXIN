@@ -8,7 +8,7 @@
 				<el-form-item label="量表ID">
 					<XinyiIdInput v-model="query.scaleId" clearable placeholder="量表ID" />
 				</el-form-item>
-			<el-button v-auth="'xinyi:research:report'" type="primary" :loading="loading" @click="load">查询</el-button>
+				<el-button v-auth="'xinyi:research:report'" type="primary" :loading="loading" @click="load">查询</el-button>
 			</el-form>
 
 			<el-table v-loading="loading" :data="rows" border>
@@ -21,7 +21,7 @@
 				<el-table-column prop="submittedTime" label="提交时间" width="180" />
 				<el-table-column label="操作" width="120" fixed="right">
 					<template #default="{ row }">
-				<el-button v-auth="'xinyi:research:report'" link type="primary" @click="openAnswers(row)">答案明细</el-button>
+						<el-button v-auth="'xinyi:research:report'" link type="primary" @click="openAnswers(row)">答案明细</el-button>
 					</template>
 				</el-table-column>
 			</el-table>
@@ -43,13 +43,13 @@ import { ElMessage } from 'element-plus';
 import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId } from '/@/api/xinyi';
+import { xinyiApi, type XinyiId, type XinyiResearchScaleAnswer, type XinyiResearchScaleResponse } from '/@/api/xinyi';
 
 const loading = ref(false);
 const answerLoading = ref(false);
 const answerVisible = ref(false);
-const rows = ref<any[]>([]);
-const answers = ref<any[]>([]);
+const rows = ref<XinyiResearchScaleResponse[]>([]);
+const answers = ref<XinyiResearchScaleAnswer[]>([]);
 const query = reactive({
 	participantId: undefined as XinyiId | undefined,
 	scaleId: undefined as XinyiId | undefined,
@@ -72,7 +72,7 @@ const load = async () => {
 	}
 };
 
-const openAnswers = async (row: any) => {
+const openAnswers = async (row: XinyiResearchScaleResponse) => {
 	answerVisible.value = true;
 	answerLoading.value = true;
 	answers.value = [];

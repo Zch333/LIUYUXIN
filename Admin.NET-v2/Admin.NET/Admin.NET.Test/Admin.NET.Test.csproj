@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <PreserveCompilationContext>true</PreserveCompilationContext>
     <Nullable>disable</Nullable>
+    <!-- 本项目的 UI 测试执行环境固定为 Windows 11；显式声明可避免部分无人值守环境缺失 OS 属性时误跑 Unix chmod。 -->
+    <WebDriverPlatform Condition="'$(WebDriverPlatform)' == ''">win32</WebDriverPlatform>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <Copyright>Admin.NET</Copyright>
     <Description>Admin.NET 通用权限开发平台</Description>

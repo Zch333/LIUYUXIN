@@ -46,21 +46,36 @@ public partial class SchoolAppService
     /// 保存或修改训练任务定义。
     /// 任务的参数配置（如自适应规则的 JSON 配置）存储在 XyTrainingTask 的 ConfigJson 字段中。
     /// </summary>
-    /// <param name="input">训练任务实体，Id=0 时新增，Id>0 时更新</param>
+    /// <param name="input">训练任务输入，Id=0 时新增，Id>0 时更新</param>
     /// <returns>保存后的任务主键 Id</returns>
     [HttpPost("task"), DisplayName("心忆轻训保存训练任务")]
-    public async Task<long> SaveTask(XyTrainingTask input)
+    public async Task<long> SaveTask(XyTrainingTaskInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("任务名称不能为空");
 
         if (input.Id > 0)
         {
-            // 更新已有任务配置，自动忽略基类审计相关元数据列
-            await _taskRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _taskRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("训练任务不存在");
+            existing.Name = input.Name;
+            existing.TaskType = input.TaskType;
+            existing.Version = input.Version;
+            existing.ParamsJson = input.ParamsJson;
+            existing.DifficultyRuleJson = input.DifficultyRuleJson;
+            existing.IsEnabled = input.IsEnabled;
+            await _taskRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.Name, u.TaskType, u.Version, u.ParamsJson, u.DifficultyRuleJson, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        // 新增任务并返回自增 Id
-        var newEntity = await _taskRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _taskRep.AsInsertable(new XyTrainingTask
+        {
+            Name = input.Name,
+            TaskType = input.TaskType,
+            Version = input.Version,
+            ParamsJson = input.ParamsJson,
+            DifficultyRuleJson = input.DifficultyRuleJson,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -69,7 +84,7 @@ public partial class SchoolAppService
     /// 保留 PUT 入口以匹配 RESTful API 风格。
     /// </summary>
     [HttpPut("task"), DisplayName("心忆轻训更新训练任务")]
-    public Task<long> UpdateTask(XyTrainingTask input) => SaveTask(input);
+    public Task<long> UpdateTask(XyTrainingTaskInput input) => SaveTask(input);
 
     /// <summary>
     /// 删除训练任务定义。
@@ -98,13 +113,23 @@ public partial class SchoolAppService
     /// 支持按项目和被试过滤查询。
     /// </summary>
     [HttpPost("training-plan/page"), DisplayName("心忆轻训训练计划分页")]
-    public async Task<SqlSugarPagedList<XyTrainingPlan>> TrainingPlanPage(XyPageInput input)
+    public async Task<SqlSugarPagedList<XyTrainingPlanOutput>> TrainingPlanPage(XyPageInput input)
     {
         return await _trainingPlanRep.AsQueryable()
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
             .WhereIF(input.ParticipantId.HasValue, u => u.ParticipantId == input.ParticipantId)
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Name.Contains(input.Keyword))
             .OrderByDescending(u => u.CreateTime)
+            .Select(u => new XyTrainingPlanOutput
+            {
+                Id = u.Id,
+                Name = u.Name,
+                ProjectId = u.ProjectId,
+                ParticipantId = u.ParticipantId,
+                StartDate = u.StartDate,
+                EndDate = u.EndDate,
+                IsEnabled = u.IsEnabled
+            })
             .ToPagedListAsync(input.Page, input.PageSize);
     }
 
@@ -113,17 +138,34 @@ public partial class SchoolAppService
     /// 每个计划包含多个计划条目（TrainingPlanItem），每个条目指定具体的训练任务和日期。
     /// </summary>
     [HttpPost("training-plan"), DisplayName("心忆轻训保存训练计划")]
-    public async Task<long> SaveTrainingPlan(XyTrainingPlan input)
+    public async Task<long> SaveTrainingPlan(XyTrainingPlanInput input)
     {
         if (input.ProjectId <= 0) throw Oops.Oh("项目不能为空");
         if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("计划名称不能为空");
 
         if (input.Id > 0)
         {
-            await _trainingPlanRep.AsUpdateable(input).IgnoreColumns(true).ExecuteCommandAsync();
+            var existing = await _trainingPlanRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("训练计划不存在");
+            existing.Name = input.Name;
+            existing.ProjectId = input.ProjectId;
+            existing.ParticipantId = input.ParticipantId;
+            existing.StartDate = input.StartDate;
+            existing.EndDate = input.EndDate;
+            existing.IsEnabled = input.IsEnabled;
+            await _trainingPlanRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.Name, u.ProjectId, u.ParticipantId, u.StartDate, u.EndDate, u.IsEnabled })
+                .ExecuteCommandAsync();
             return input.Id;
         }
-        var newEntity = await _trainingPlanRep.AsInsertable(input).ExecuteReturnEntityAsync();
+        var newEntity = await _trainingPlanRep.AsInsertable(new XyTrainingPlan
+        {
+            Name = input.Name,
+            ProjectId = input.ProjectId,
+            ParticipantId = input.ParticipantId,
+            StartDate = input.StartDate,
+            EndDate = input.EndDate,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
         return newEntity.Id;
     }
 
@@ -131,7 +173,7 @@ public partial class SchoolAppService
     /// 更新训练计划（委托给 SaveTrainingPlan）。
     /// </summary>
     [HttpPut("training-plan"), DisplayName("心忆轻训更新训练计划")]
-    public Task<long> UpdateTrainingPlan(XyTrainingPlan input) => SaveTrainingPlan(input);
+    public Task<long> UpdateTrainingPlan(XyTrainingPlanInput input) => SaveTrainingPlan(input);
 
     /// <summary>
     /// 删除训练计划。

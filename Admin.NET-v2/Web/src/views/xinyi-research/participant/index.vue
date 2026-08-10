@@ -76,11 +76,7 @@ import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
 import { researchApi, type XinyiPageQuery, type XinyiRecord } from '/@/api/xinyi';
-import {
-	requireLosslessXinyiId,
-	tryLosslessXinyiId,
-	type LosslessXinyiId,
-} from '/@/utils/xinyi-id';
+import { requireLosslessXinyiId, tryLosslessXinyiId, type LosslessXinyiId } from '/@/utils/xinyi-id';
 
 const query = reactive<XinyiPageQuery>({ page: 1, pageSize: 50, projectId: undefined, status: undefined, keyword: '' });
 const rows = ref<XinyiRecord[]>([]);
@@ -102,8 +98,8 @@ const statusOptions = [
 
 const actionStatusOptions = statusOptions.filter((item) => item.value !== 0);
 const statusText = (status: number) => statusOptions.find((item) => item.value === status)?.label ?? status;
-const consentText = (status: number) => ({ 0: '未签署', 1: '已签署', 2: '已撤回', 3: '版本过期', 4: '待监护授权' }[status] ?? status);
-const riskText = (risk: number) => ({ 0: '绿色', 1: '黄色', 2: '橙色', 3: '红色' }[risk] ?? risk);
+const consentText = (status: number) => ({ 0: '未签署', 1: '已签署', 2: '已撤回', 3: '版本过期', 4: '待监护授权' })[status] ?? status;
+const riskText = (risk: number) => ({ 0: '绿色', 1: '黄色', 2: '橙色', 3: '红色' })[risk] ?? risk;
 const statusTag = (status: number) => {
 	if ([5, 6, 8].includes(status)) return 'danger';
 	if (status === 7) return 'success';

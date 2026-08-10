@@ -1,11 +1,6 @@
 <template>
 	<div>
-		<el-alert
-			type="info"
-			:closable="false"
-			show-icon
-			title="普通系统用户管理只创建候选账号；必须在此补齐项目、学校、班级和被试档案后才能进入学生端。"
-		/>
+		<el-alert type="info" :closable="false" show-icon title="普通系统用户管理只创建候选账号；必须在此补齐项目、学校、班级和被试档案后才能进入学生端。" />
 		<div class="candidate-toolbar">
 			<el-input v-model="query.keyword" clearable placeholder="账号或姓名" @keyup.enter="loadCandidates" />
 			<el-button icon="ele-Search" @click="loadCandidates">查询候选账号</el-button>
@@ -20,15 +15,7 @@
 				</template>
 			</el-table-column>
 		</el-table>
-		<el-pagination
-			class="candidate-pager"
-			background
-			layout="total, prev, pager, next"
-			:total="total"
-			:current-page="query.page"
-			:page-size="query.pageSize"
-			@current-change="changePage"
-		/>
+		<el-pagination class="candidate-pager" background layout="total, prev, pager, next" :total="total" :current-page="query.page" :page-size="query.pageSize" @current-change="changePage" />
 
 		<el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="candidate-form">
 			<el-form-item label="候选账号" prop="userId">
@@ -78,14 +65,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
-import {
-	adminApi,
-	type XinyiAccountOption,
-	type XinyiAccountReadiness,
-	type XinyiId,
-	type XinyiLinkStudentAccountInput,
-	type XinyiStudentAccountCandidate,
-} from '/@/api/xinyi';
+import { adminApi, type XinyiAccountOption, type XinyiAccountReadiness, type XinyiId, type XinyiLinkStudentAccountInput, type XinyiStudentAccountCandidate } from '/@/api/xinyi';
 import { sameLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const props = defineProps<{ projects: XinyiAccountOption[]; schools: XinyiAccountOption[]; classes: XinyiAccountOption[] }>();
@@ -119,9 +99,7 @@ const rules: FormRules<XinyiLinkStudentAccountInput> = {
 const gradeOptions = ['七年级', '八年级', '九年级', '高一', '高二', '高三'];
 const ageRangeOptions = ['12-13岁', '14-15岁', '16-17岁', '18岁及以上'];
 const selectedLabel = computed(() => (selected.value ? `${selected.value.account} / ${selected.value.realName}` : ''));
-const filteredClasses = computed(() =>
-	form.schoolId ? props.classes.filter((item) => sameLosslessXinyiId(item.parentId, form.schoolId)) : [],
-);
+const filteredClasses = computed(() => (form.schoolId ? props.classes.filter((item) => sameLosslessXinyiId(item.parentId, form.schoolId)) : []));
 
 const loadCandidates = async () => {
 	loading.value = true;
