@@ -23,6 +23,22 @@ public partial class ResearchAppService
     /// 1. 被试编号遮蔽（XyDataMasker.MaskCode）
     /// 2. RCT 分组信息（GroupId、GroupCode、BlindLabel）隐藏
     /// 3. 标记 IsMasked = true 告知前端已脱敏
+    ///
+    /// 🧠 业务逻辑：
+    /// 1. 通过 GetAuthorizedProjectIds 获取当前用户被授权的项目 ID 集合（ABAC 数据范围控制）
+    /// 2. 使用 LEFT JOIN 关联 RCT 分组表，获取组别编码和盲态标签
+    /// 3. 根据用户权限决定是否脱敏（双盲原则：无特权用户看不到真实被试编号和分组信息）
+    /// 4. 写入审计日志，记录数据访问行为（合规要求）
+    ///
+    /// 🎯 数据范围控制：
+    /// - GetAuthorizedProjectIds 返回当前用户被授权的项目 ID 列表（基于项目成员表）
+    /// - WhereIF(projectIds != null, ...) 确保用户只能看到授权项目的数据
+    /// - 未授权项目的被试数据对当前用户不可见
+    ///
+    /// 🎯 双盲脱敏：
+    /// - CanViewRawResearchData 判断用户是否有权查看原始数据（PI/Owner/系统管理员）
+    /// - 无特权时：被试编号遮蔽（XyDataMasker.MaskCode）、RCT 分组信息隐藏、IsMasked=true
+    /// - 这样即使数据分析员也无法知道被试的真实身份和分组，保证双盲实验的完整性
     /// </remarks>
     /// <param name="input">分页筛选参数（含项目/状态/关键字）</param>
     /// <returns>被试档案分页列表</returns>
@@ -30,18 +46,29 @@ public partial class ResearchAppService
     [XyAuthorize(XyRole.Research)]
     public async Task<SqlSugarPagedList<XyResearchParticipantOutput>> ParticipantPage(XyPageInput input)
     {
+        // 判断当前用户是否有权查看原始敏感数据（PI/Owner/系统管理员）
         var canViewRaw = await CanViewRawResearchData();
+        // 获取当前用户被授权的项目 ID 集合（ABAC 数据范围控制）
         var projectIds = await GetAuthorizedProjectIds();
+        // 将输入的状态码转换为被试状态枚举（用于筛选）
         var status = input.Status.HasValue ? (XyParticipantStatusEnum)input.Status.Value : default;
 
         // 使用 LEFT JOIN 关联 RCT 分组表，获取组别编码和盲态标签
+        // LEFT JOIN 确保即使被试未分组也能显示（分组字段为 null）
         var page = await _participantRep.AsQueryable()
             .LeftJoin<XyRctGroup>((u, g) => u.RctGroupId == g.Id)
+            // WhereIF：当条件满足时才添加 WHERE 子句（SqlSugar 语法糖）
+            // projectIds != null 表示用户有授权项目限制
             .WhereIF(projectIds != null, u => projectIds.Contains(u.ProjectId))
+            // 按项目 ID 筛选（如果指定）
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
+            // 按被试状态筛选（如果指定）
             .WhereIF(input.Status.HasValue, u => u.Status == status)
+            // 按被试编号关键字模糊搜索（如果指定）
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.ParticipantNo.Contains(input.Keyword))
+            // 按创建时间倒序排列，最新创建的在前
             .OrderByDescending(u => u.CreateTime)
+            // 使用 Select 投影到 DTO，避免返回完整实体（性能优化 + 数据安全）
             .Select((u, g) => new XyResearchParticipantOutput
             {
                 Id = u.Id,
@@ -65,18 +92,24 @@ public partial class ResearchAppService
             .ToPagedListAsync(input.Page, input.PageSize);
 
         // 无特权时执行双盲脱敏处理
+        // 双盲原则：数据分析员等非特权用户不能看到被试真实身份和分组信息
         if (!canViewRaw)
         {
             foreach (var item in page.Items)
             {
+                // 被试编号遮蔽：保留头 2 位 + ****** + 尾 4 位
                 item.ParticipantNo = XyDataMasker.MaskCode(item.ParticipantNo);
+                // RCT 分组信息隐藏：防止泄露实验组/对照组分配
                 item.RctGroupId = null;
                 item.RctGroupCode = null;
                 item.RctBlindLabel = null;
+                // 标记已脱敏，前端据此提示用户
                 item.IsMasked = true;
             }
         }
 
+        // 写入审计日志：记录数据访问行为（合规要求）
+        // Masked 字段记录本次访问是否脱敏，便于追溯
         await WriteAudit("ResearchParticipantRead", input.ProjectId, $"科研被试分页读取：Page={input.Page}, PageSize={input.PageSize}, Masked={!canViewRaw}");
         return page;
     }

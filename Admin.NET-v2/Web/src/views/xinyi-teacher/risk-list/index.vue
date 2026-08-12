@@ -42,6 +42,25 @@
 </template>
 
 <script lang="ts" setup name="xinyiTeacherRiskList">
+/**
+ * 教师端关注名单页面。
+ *
+ * 🧠 页面职责：
+ * - 展示授权班级内触发风险预警的被试列表（仅摘要，不展示敏感量表明细）
+ * - 提供"处理"（进入风险处理页）和"转介"（创建心理转介记录）操作入口
+ * - 接收实时风险预警推送，自动刷新列表
+ *
+ * 🎯 隐私保护：
+ * 非诊断化红线——页面不展示敏感量表明细，仅显示匿名编号、风险等级、建议行动等摘要信息。
+ * 教师无法看到具体的心理量表得分，只能看到"需要关注"的提示。
+ *
+ * 🎯 数据范围控制：
+ * 教师只能查询自己授权班级的风险名单，后端通过 ABAC 校验保证行级安全。
+ *
+ * 📘 Vue 3 语法：
+ * - `tryLosslessXinyiId` 将可能来自路由/表格的 ID 安全转为无损字符串
+ * - `useXinyiRiskHub` 是自定义组合式函数，封装 SignalR 连接逻辑
+ */
 import { reactive, ref } from 'vue';
 import { ElMessage, ElNotification } from 'element-plus';
 import { useRouter } from 'vue-router';
@@ -52,6 +71,7 @@ import { xinyiApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 import { isXinyiRiskNotificationTitle, useXinyiRiskHub } from '/@/composables/xinyi/useXinyiRiskHub';
 
+/** 风险名单行数据类型（扩展 XinyiRecord，补充业务字段类型） */
 interface XinyiClassRiskRow extends XinyiRecord {
 	participantId?: XinyiId;
 	participantNo?: string;
@@ -61,11 +81,17 @@ interface XinyiClassRiskRow extends XinyiRecord {
 }
 
 const router = useRouter();
+/** 当前查询的班级 ID（教师输入） */
 const classId = ref<XinyiId>();
+/** 加载状态标记 */
 const loading = ref(false);
+/** 风险名单数据 */
 const rows = ref<XinyiClassRiskRow[]>([]);
+/** 转介记录弹窗显示标记 */
 const referralDialogVisible = ref(false);
+/** 转介记录保存中标记 */
 const savingReferral = ref(false);
+/** 转介记录表单：被试 ID、匿名编号、转介去向、转介说明 */
 const referralForm = reactive({
 	participantId: 0 as XinyiId,
 	participantNo: '',

@@ -64,19 +64,35 @@ public class TeacherAppService : IDynamicApiController, ITransient
     /// 获取当前教师管辖范围内的首页综合统计指标。
     /// 包含总受试数、本周训练活跃受试、待处理危机预警数量及重度预警关注人数等。
     /// </summary>
+    /// <remarks>
+    /// 🧠 业务逻辑：
+    /// 1. 通过 BuildTeacherParticipantQuery 构建教师数据范围（ABAC 行级过滤）
+    /// 2. 统计授权范围内的被试总数、本周活跃数、待处理预警数等关键指标
+    /// 3. 所有统计都基于授权范围，确保教师只能看到自己管辖的班级数据
+    ///
+    /// 🎯 数据范围控制：
+    /// BuildTeacherParticipantQuery 通过 XyAccessGuard 校验当前用户的角色和授权班级，
+    /// 返回一个已过滤的 IQueryable，后续所有统计都基于此范围执行。
+    ///
+    /// 🎯 性能考虑：
+    /// - 使用 Distinct().CountAsync() 统计去重后的被试数
+    /// - 使用 Where + CountAsync 而非 ToListAsync()，避免加载大量数据到内存
+    /// - 本周时间范围：DateTime.Today.AddDays(-6) 表示最近 7 天（含今天）
+    /// </remarks>
     /// <returns>包含各项统计指标大屏的匿名包装对象</returns>
     [HttpGet("dashboard"), DisplayName("心忆轻训教师首页")]
     public async Task<XyTeacherDashboardOutput> Dashboard()
     {
-        // 动态构建受权限控制保护的受试基本查询
+        // 动态构建受权限控制保护的受试基本查询（ABAC 行级过滤）
         var participantQuery = await BuildTeacherParticipantQuery();
         var total = await participantQuery.CountAsync();
 
-        // 提取该老师所管辖的所有被试Id集合
+        // 提取该老师所管辖的所有被试Id集合，用于后续关系统计
         var participantIds = await participantQuery.Select(u => u.Id).ToListAsync();
+        // 本周时间范围：最近 7 天（含今天）
         var weekStart = DateTime.Today.AddDays(-6);
 
-        // 统计本周完成过训练的活跃被试数
+        // 统计本周完成过训练的活跃被试数（去重）
         var active = participantIds.Count == 0
             ? 0
             : await _sessionRep.AsQueryable().Where(u => participantIds.Contains(u.ParticipantId) && u.StartTime >= weekStart).Select(u => u.ParticipantId).Distinct().CountAsync();
@@ -86,6 +102,7 @@ public class TeacherAppService : IDynamicApiController, ITransient
             ? 0
             : await _riskAlertRep.AsQueryable().Where(u => participantIds.Contains(u.ParticipantId) && u.Status == XyReviewStatusEnum.Pending).CountAsync();
 
+        // 统计本周完成过测评的被试数（去重）
         var weeklyScaleFinished = participantIds.Count == 0
             ? 0
             : await _scaleResponseRep.AsQueryable()
@@ -98,11 +115,15 @@ public class TeacherAppService : IDynamicApiController, ITransient
         {
             SchoolParticipants = total,
             ClassParticipants = total,
+            // 活跃率 = 本周活跃数 / 总数，保留 2 位小数
             WeeklyActiveRate = total == 0 ? 0 : Math.Round(active * 1m / total, 2),
+            // 完成率与活跃率相同（此处简化为同一指标，实际项目可能需要区分）
             AverageCompletionRate = total == 0 ? 0 : Math.Round(active * 1m / total, 2),
             // 安全合规：重点统计橙色及红色高危机等级的受检者数量以做出必要提醒
             AttentionCount = await participantQuery.Where(u => u.RiskLevel >= XyRiskLevelEnum.Orange).CountAsync(),
+            // 未活跃数 = 总数 - 活跃数，确保不为负数
             InactiveCount = Math.Max(total - active, 0),
+            // 本周测评完成率 = 本周完成测评数 / 总数
             WeeklyScaleCompletionRate = total == 0 ? 0 : Math.Round(weeklyScaleFinished * 1m / total, 2),
             PendingRisk = pendingRisk
         };

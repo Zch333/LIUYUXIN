@@ -87,6 +87,27 @@
 </template>
 
 <script lang="ts" setup name="xinyiResearchProject">
+/**
+ * 科研端研究项目管理页面。
+ *
+ * 🧠 页面职责：
+ * - 维护研究项目的全生命周期：创建、编辑、归档、成员管理
+ * - 项目列表展示：项目名称、编号、PI、样本目标、周期、状态
+ * - 项目成员管理：添加/删除成员、分配角色（项目负责人/PI/数据分析员/脱敏演示账号）
+ *
+ * 🎯 权限控制：
+ * - 仅科研管理角色（XyRole.ResearchManager）可访问
+ * - 成员角色控制数据访问范围（如数据分析员只能看脱敏数据）
+ *
+ * 🎯 项目状态机：
+ * 0=待审核 → 1=已通过 → 3=处理中 → 4=已完成 → 5=已关闭
+ * 归档（archive）是将项目状态置为 5（已关闭），不可逆操作。
+ *
+ * 📘 Vue 3 语法：
+ * - `Object.assign(target, source)` 用于表单重置，将对象属性批量复制
+ * - `??` 空值合并：当左侧为 null/undefined 时取右侧默认值
+ * - `?.` 可选链：安全访问嵌套属性，避免 undefined 报错
+ */
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useXinyiResearch } from '/@/stores/xinyiResearch';
@@ -96,19 +117,30 @@ import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
 import { researchApi, type XinyiProject, type XinyiProjectMember, type XinyiRecord } from '/@/api/xinyi';
 import { requireLosslessXinyiId } from '/@/utils/xinyi-id';
 
+/** 项目成员行数据类型（扩展 XinyiRecord，补充业务字段类型） */
 type ProjectMemberRow = XinyiProjectMember & XinyiRecord;
 
 const researchStore = useXinyiResearch();
+/** 查询表单：分页参数 + 关键字搜索 */
 const query = reactive({ page: 1, pageSize: 50, keyword: '' });
+/** 项目列表数据 */
 const projects = ref<XinyiProject[]>([]);
+/** 选中项目的成员列表 */
 const members = ref<ProjectMemberRow[]>([]);
+/** 当前选中的项目 */
 const selectedProject = ref<XinyiProject>();
+/** 项目编辑弹窗显示标记 */
 const projectDialog = ref(false);
+/** 成员编辑弹窗显示标记 */
 const memberDialog = ref(false);
+/** 项目周期日期范围（用于 el-date-picker 绑定） */
 const projectDates = ref<string[]>([]);
+/** 项目表单：项目名称、编号、PI、学校、样本目标、时点配置 JSON */
 const projectForm = reactive<XinyiProject>({ projectName: '', projectCode: '' });
+/** 成员表单：用户 ID、项目角色 */
 const memberForm = reactive<XinyiProjectMember>({ roleCode: 'xinyi_data_analyst', userId: '' });
 
+/** 项目角色选项：对应后端角色编码 */
 const roleOptions = [
 	{ label: '项目负责人', value: 'xinyi_project_owner' },
 	{ label: 'PI', value: 'xinyi_pi' },
@@ -116,10 +148,14 @@ const roleOptions = [
 	{ label: '脱敏演示账号', value: 'xinyi_demo_viewer' },
 ];
 
+/** 项目状态文本映射：0=待审核 1=已通过 2=已拒绝 3=处理中 4=已完成 5=已关闭 */
 const statusText = (status: number) => ({ 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '处理中', 4: '已完成', 5: '已关闭' })[status] ?? status;
+/** 角色编码转中文标签 */
 const roleText = (role: string) => roleOptions.find((item) => item.value === role)?.label ?? role;
+/** 日期格式化：截取 YYYY-MM-DD 部分 */
 const formatDate = (value?: string) => (value ? value.slice(0, 10) : '-');
 
+/** 重置项目表单：编辑时填充现有数据，新增时清空 */
 const resetProjectForm = (row?: XinyiProject) => {
 	Object.assign(projectForm, {
 		id: row?.id ?? 0,
@@ -133,16 +169,20 @@ const resetProjectForm = (row?: XinyiProject) => {
 	projectDates.value = row?.startDate && row?.endDate ? [formatDate(row.startDate), formatDate(row.endDate)] : [];
 };
 
+/** 加载项目列表（分页 + 关键字搜索） */
 const loadProjects = async () => {
 	const page = await researchApi.projectPage(query);
 	projects.value = page?.items ?? [];
+	// 若未选中项目且列表非空，默认选中第一个
 	if (!selectedProject.value && projects.value.length > 0) selectProject(projects.value[0]);
 };
 
+/** 加载选中项目的成员列表 */
 const loadMembers = async () => {
 	members.value = selectedProject.value?.id ? ((await researchApi.projectMemberList(selectedProject.value.id)) as ProjectMemberRow[]) : [];
 };
 
+/** 选中项目：更新选中状态、同步到 store、加载成员列表 */
 const selectProject = async (row: XinyiProject) => {
 	selectedProject.value = row;
 	if (row.id) researchStore.setProject(row.id);

@@ -48,6 +48,23 @@
 </template>
 
 <script lang="ts" setup name="xinyiResearchDataLock">
+/**
+ * 科研端数据锁库页面。
+ *
+ * 🧠 数据锁库（Data Lock）是科研数据管理的关键控制点：
+ * - 锁库前：必须完成数据完整性核验（完整率、T0 完成数、有效 Trial 数等）
+ * - 锁库后：原始数据不可直接修改，所有导出必须关联锁库版本
+ * - 解锁：需要审批并记录原因，保证数据可追溯性
+ *
+ * 🎯 锁库不变量（BLUE.MD）：
+ * - xy_data_lock 锁定后原始数据不可改
+ * - 解锁需审批并记录原因
+ * - 所有导出必须关联锁库版本
+ *
+ * 📘 Vue 3 语法：
+ * - `Promise.all` 并行加载多个独立请求，减少等待时间
+ * - `tryLosslessXinyiId` 将输入归一化为无损 ID 字符串，防止 JS number 精度截断
+ */
 import { computed, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ResearchLayout from '/@/layouts/ResearchLayout.vue';
@@ -57,11 +74,16 @@ import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
 import { researchApi, type XinyiId, type XinyiRecord, type XinyiResearchDataIntegrity } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 
+/** 查询表单：项目 ID + 锁库原因（解锁/锁库时填写） */
 const form = reactive({ projectId: undefined as XinyiId | undefined, lockReason: '' });
+/** 数据完整性核验结果（完整率、被试数、T0 完成数、有效 Trial 数、锁库就绪状态） */
 const integrity = ref<Partial<XinyiResearchDataIntegrity>>({});
+/** 锁库历史记录列表 */
 const locks = ref<XinyiRecord[]>([]);
 
+/** 百分比格式化辅助函数 */
 const percent = (value: number) => `${Math.round((value ?? 0) * 100)}%`;
+/** 顶部指标卡片：展示数据完整率、被试数、T0 完成数、有效 Trial 数、锁库就绪状态 */
 const metrics = computed(() => [
 	{ label: '数据完整率', value: percent(integrity.value.dataCompletenessRate) },
 	{ label: '被试数', value: integrity.value.participantCount ?? 0 },
@@ -70,9 +92,11 @@ const metrics = computed(() => [
 	{ label: '锁库就绪', value: integrity.value.isLockReady ? '是' : '否' },
 ]);
 
+/** 加载数据完整性核验结果和锁库历史记录 */
 const loadAll = async () => {
 	const projectId = tryLosslessXinyiId(form.projectId);
 	if (!projectId) return ElMessage.warning('请填写有效的项目ID');
+	// Promise.all 并行加载两个独立请求，减少总等待时间
 	const [integrityData, lockPage] = await Promise.all([researchApi.dataIntegrity(projectId), researchApi.dataLockPage({ page: 1, pageSize: 20, projectId })]);
 	integrity.value = integrityData ?? {};
 	locks.value = lockPage?.items ?? [];

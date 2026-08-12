@@ -55,24 +55,44 @@ public class OperationAppService : IDynamicApiController, ITransient
     /// 包含在册被试数、今日完成训练人数、训练依从度指标（如七天留存率、Session完成率、一训完成率）、
     /// 平均训练时长、训练中断率、测评完成率及免责学术说明。
     /// </summary>
+    /// <remarks>
+    /// 🧠 业务逻辑：
+    /// 1. 统计被试规模：在册被试总数、今日训练人数、首次完成训练人数
+    /// 2. 训练依从度：Session 完成率、中断率、平均训练时长
+    /// 3. 留存指标：7 日留存率（短期）、测评完成率
+    /// 4. 趋势分析：按日期分组统计训练人数、完成 Session 数、测评提交数
+    ///
+    /// 🎯 留存率计算：
+    /// - 7 日留存率：近 7 天内有活跃训练记录的被试数 / 总在册被试数
+    /// - 这是衡量产品粘性和训练依从性的核心指标
+    ///
+    /// 🎯 性能考虑：
+    /// - 使用 Distinct().CountAsync() 统计去重后的被试数
+    /// - 使用 GroupBy + Select 批量统计，避免循环中执行 SQL（N+1 问题）
+    /// - 日期范围默认最近 14 天（startDate ?? today.AddDays(-13)）
+    /// </remarks>
     /// <returns>匿名统计指标大包</returns>
     [HttpGet("dashboard"), DisplayName("心忆轻训运营看板")]
     public async Task<object> Dashboard([FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
     {
         var today = DateTime.Today;
+        // 本周时间范围：最近 7 天（含今天）
         var weekStart = today.AddDays(-7);
+        // 查询日期范围：默认最近 14 天，可通过参数自定义
         var rangeStart = (startDate ?? today.AddDays(-13)).Date;
         var rangeEnd = (endDate ?? today).Date;
         if (rangeStart > rangeEnd) throw Oops.Oh("开始日期不能晚于结束日期");
+        // 日期范围使用左闭右开区间 [rangeStart, rangeEndExclusive)
         var rangeEndExclusive = rangeEnd.AddDays(1);
 
         // 统计系统注册激活的全部被试规模
         var totalParticipants = await _participantRep.AsQueryable().CountAsync();
 
-        // 统计今日进行过训练的去重受试者人次
+        // 统计今日进行过训练的去重受试者人次（Distinct 去重）
         var todayTrainingUsers = await _sessionRep.AsQueryable().Where(u => u.StartTime >= today).Select(u => u.ParticipantId).Distinct().CountAsync();
 
         // 统计至少完成过一次训练会话的被试总数，以分析首次转化率
+        // GroupBy + Select 去重后计数，避免 Distinct 在大数据量下的性能问题
         var firstTrainingUsers = await _sessionRep.AsQueryable().GroupBy(u => u.ParticipantId).Select(u => u.ParticipantId).CountAsync();
 
         // 统计已经完成(Finished)的 Session 数量与全部开启过的 Session 的比例，反映依从完整率
