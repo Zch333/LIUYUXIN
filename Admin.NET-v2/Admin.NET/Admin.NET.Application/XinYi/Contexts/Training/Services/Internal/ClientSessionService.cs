@@ -186,19 +186,33 @@ public sealed class ClientSessionService : ITransient
     /// <summary>
     /// 上传当前训练Session的过程及结果数据，包括Trial细粒度数据、环境快照与防作弊指标。
     /// UnitOfWork 由门面 HTTP 方法承载。
+    ///
+    /// 业务流程：
+    /// 1. 输入校验（SessionId/Trial 数量/序号唯一性）
+    /// 2. 被试身份与行为数据归属校验
+    /// 3. Session 生命周期状态机校验（Started → Uploaded）
+    /// 4. Trial HMAC-SHA256 完整性验签（防篡改）
+    /// 5. Trial 逐条业务校验 + 有效性判定（纯函数 XyTrialValidity.Evaluate）
+    /// 6. 乐观锁条件更新 Session 状态（防止并发覆盖）
+    /// 7. 删除旧 Trial 后批量写入新 Trial（幂等重传安全）
+    /// 8. 可疑模式检测（反应时分布异常 → 质控事件）
     /// </summary>
     public async Task UploadSession(XyTrainingSessionUploadInput input)
     {
+        // ---- 输入校验：Fail Fast，不合法数据直接拒收 ----
         if (input.SessionId <= 0) throw Oops.Oh("训练Session不能为空");
         if (input.TotalTrialsCount < 0 || input.CorrectTrialsCount < 0) throw Oops.Oh("Trial数量不能为负数");
         if (input.CorrectTrialsCount > input.TotalTrialsCount) throw Oops.Oh("正确Trial数不能大于Trial总数");
         if (input.AverageReactionTime < 0) throw Oops.Oh("平均反应时不能为负数");
         input.Trials ??= new List<XyTrainingTrialInput>();
+        // Trial 总数必须与明细数量一致（防止前端漏传或多传）
         if (input.TotalTrialsCount != input.Trials.Count)
             throw Oops.Oh("Trial总数与明细数量不一致");
+        // Trial 序号必须唯一（防止前端重复编号）
         if (input.Trials.Select(u => u.TrialIndex).Distinct().Count() != input.Trials.Count)
             throw Oops.Oh("同一Session内Trial序号不能重复");
 
+        // ---- 身份与归属校验 ----
         var participant = await _gate.RequireSignedParticipant();
 
         var sessions = await _sessionRep.AsQueryable().ClearFilter()
@@ -207,27 +221,37 @@ public sealed class ClientSessionService : ITransient
             .ToListAsync();
         if (sessions.Count == 0) throw Oops.Oh("训练Session不存在");
         var session = sessions[0];
+        // 横向越权防护：确保 Session 属于当前被试
         _gate.EnsureOwnBehavioralData(participant, session.ParticipantId);
+        // 门控校验：知情同意/设备检测/基线测评/今日训练状态
         await _gate.RequireTrainingGating(participant, session.TaskId);
 
+        // ---- Session 生命周期状态机校验 ----
+        // DecideUpload 返回：Accept（允许上传）、AlreadyApplied（已上传过，幂等返回）、Reject（状态不允许）
         var transition = XySessionLifecycle.DecideUpload(session.Status);
         if (transition == XySessionLifecycle.TransitionDisposition.Reject)
             throw Oops.Oh(session.Status == XySessionStatusEnum.Interrupted
                 ? "训练Session已中断，不能再上传数据"
                 : "训练Session已完成，不能覆盖原始数据");
 
+        // ---- Trial HMAC-SHA256 完整性验签（BLUE.MD Trial 防篡改不变量）----
         // 重复 Upload 也必须验签；验签通过后幂等返回，绝不删除并重写既有 Trial。
         await EnsureTrialIntegrityAsync(input, participant, session);
         if (transition == XySessionLifecycle.TransitionDisposition.AlreadyApplied) return;
 
+        // 锁库写保护：锁库后不允许写入原始训练数据
         await _gate.EnsureProjectWritable(session.ProjectId);
 
+        // ---- Trial 逐条业务校验 + 有效性判定 ----
         // 在写状态前完成全部 Trial 业务校验，确保失败时不留下 Uploaded 空壳。
         var trials = input.Trials.Select(u =>
         {
             if (u.TrialIndex < 0) throw Oops.Oh("Trial序号不能为负数");
             if (u.TaskId.HasValue && u.TaskId.Value != session.TaskId) throw Oops.Oh("Trial任务与Session任务不一致");
+            // Mapster 映射：Input DTO → Entity
             var trial = u.Adapt<XyTrainingTrial>();
+            // 调用纯函数 XyTrialValidity.Evaluate 判定 Trial 有效性
+            // 综合判定：反应时范围、超时、失焦、切屏、退出全屏、长帧
             var validity = XyTrialValidity.Evaluate(
                 u.ReactionTimeMs,
                 u.IsTimeout,
@@ -240,15 +264,19 @@ public sealed class ClientSessionService : ITransient
             trial.SessionId = input.SessionId;
             trial.ParticipantId = participant.Id;
             trial.TaskId = u.TaskId.GetValueOrDefault(session.TaskId);
+            // 最终有效性 = 前端标记有效 && 后端纯函数判定有效
             trial.IsValidTrial = u.IsValidTrial && validity.IsValid;
+            // 无效原因：后端判定优先于前端标记
             trial.InvalidReason = validity.IsValid
                 ? (u.IsValidTrial ? u.InvalidReason : string.IsNullOrWhiteSpace(u.InvalidReason) ? "ClientMarkedInvalid" : u.InvalidReason)
                 : validity.InvalidReason;
             return trial;
         }).ToList();
+        // 交叉校验：前端上报的正确数必须与后端判定的有效且正确的 Trial 数一致
         if (input.CorrectTrialsCount != trials.Count(u => u.IsValidTrial && u.IsCorrect))
             throw Oops.Oh("正确Trial数与服务端有效明细不一致");
 
+        // ---- 乐观锁条件更新：只从 Started → Uploaded，防止并发覆盖 ----
         var endTime = input.EndTime ?? DateTime.Now;
         var affectedRows = await _sessionRep.AsUpdateable()
             .SetColumns(u => u.EndTime == endTime)
@@ -261,8 +289,10 @@ public sealed class ClientSessionService : ITransient
             .Where(u => u.Id == session.Id && u.IsDelete == false && u.Status == XySessionStatusEnum.Started)
             .ExecuteCommandAsync();
 
+        // affectedRows == 0 说明状态已被其他请求改变（并发或重复提交）
         if (affectedRows == 0)
         {
+            // 查询当前状态，判断是否已上传过（幂等返回）还是真的并发冲突
             var currentStatuses = await _sessionRep.AsQueryable().ClearFilter()
                 .Where(u => u.Id == session.Id && u.IsDelete == false)
                 .Select(u => u.Status)
@@ -271,16 +301,18 @@ public sealed class ClientSessionService : ITransient
             if (currentStatuses.Count > 0
                 && XySessionLifecycle.DecideUpload(currentStatuses[0])
                 == XySessionLifecycle.TransitionDisposition.AlreadyApplied)
-                return;
+                return; // 已上传过，幂等返回
 
             throw Oops.Oh("训练Session状态已变化，请刷新后重试");
         }
 
+        // ---- Trial 写入：先删后插（幂等重传安全）----
         // Session 与 Trial 写入由门面 UnitOfWork 保证原子提交。
         await _trialRep.AsDeleteable().Where(u => u.SessionId == input.SessionId).ExecuteCommandAsync();
         if (trials.Count > 0)
         {
             await _trialRep.InsertRangeAsync(trials);
+            // 可疑模式检测：分析有效 Trial 的反应时分布是否异常（如全量相同 RT → 机器自动点击）
             var suspicious = XyTrialValidity.DetectSuspiciousPattern(trials
                 .Where(u => u.IsValidTrial)
                 .Select(u => u.ReactionTimeMs)
@@ -302,6 +334,16 @@ public sealed class ClientSessionService : ITransient
     /// <summary>
     /// 确认完成当前认知训练Session，触发激励机制积分结算。
     /// UnitOfWork 由门面 HTTP 方法承载。
+    ///
+    /// 业务流程：
+    /// 1. 身份与归属校验
+    /// 2. Session 生命周期状态机校验（Uploaded → Finished）
+    /// 3. 锁库写保护校验
+    /// 4. Trial 明细完整性校验（主动对照阅读允许 0 Trial）
+    /// 5. 乐观锁条件更新（Uploaded → Finished，并发幂等闸门）
+    /// 6. 星尘结算（正向奖励 + 漏训衰减）
+    /// 7. 情绪日志风险评估（仅 EmotionLog 任务）
+    /// 8. 非诊断化训练反馈推送
     /// </summary>
     public async Task FinishSession(XyIdInput input)
     {
@@ -318,8 +360,9 @@ public sealed class ClientSessionService : ITransient
         _gate.EnsureOwnBehavioralData(participant, session.ParticipantId);
         await _gate.RequireTrainingGating(participant, session.TaskId);
 
+        // Session 生命周期状态机：DecideFinish 返回 Accept/AlreadyApplied/Reject
         var transition = XySessionLifecycle.DecideFinish(session.Status);
-        if (transition == XySessionLifecycle.TransitionDisposition.AlreadyApplied) return;
+        if (transition == XySessionLifecycle.TransitionDisposition.AlreadyApplied) return; // 已完成，幂等返回
         if (transition == XySessionLifecycle.TransitionDisposition.Reject)
             throw Oops.Oh(session.Status == XySessionStatusEnum.Interrupted
                 ? "训练Session已中断，不能再完成"
@@ -342,6 +385,7 @@ public sealed class ClientSessionService : ITransient
             .ExecuteCommandAsync();
         if (affectedRows == 0)
         {
+            // 并发冲突或重复提交：检查当前状态是否已完成（幂等返回）
             var currentStatuses = await _sessionRep.AsQueryable().ClearFilter()
                 .Where(u => u.Id == session.Id && u.IsDelete == false)
                 .Select(u => u.Status)
@@ -355,6 +399,7 @@ public sealed class ClientSessionService : ITransient
             throw Oops.Oh("训练Session状态已变化，请刷新后重试");
         }
 
+        // 状态已更新为 Finished，执行后续副作用（星尘结算 + 风险评估 + 反馈推送）
         session.Status = XySessionStatusEnum.Finished;
         session.EndTime = endTime;
         await AwardTrainingStardust(participant, session);
@@ -410,15 +455,22 @@ public sealed class ClientSessionService : ITransient
 
     /// <summary>
     /// 训练完成后的星尘结算：正向奖励与漏训衰减都落入积分流水，规则由 xy_point_rule 承载。
+    ///
+    /// 星尘结算不变量（BLUE.MD）：
+    /// - 奖励与衰减在一次 TrainingRewardDecision 中给出
+    /// - 当日已发放过奖励不再重复衰减
+    /// - 衰减只在"恢复训练"时结算（连续中断后首次完成训练触发）
     /// </summary>
     private async Task AwardTrainingStardust(XyParticipant participant, XyTrainingSession session)
     {
+        // 幂等检查：同一 Session 已发放过奖励则跳过（防止 FinishSession 重试重复结算）
         var hasRewardLedger = await _pointLedgerRep.IsAnyAsync(u =>
             u.ParticipantId == participant.Id &&
             u.SourceType == XyStardustPolicy.TrainingSessionSourceType &&
             u.SourceId == session.Id);
         if (hasRewardLedger) return;
 
+        // 计算当日已发放的奖励积分（用于判定日上限）
         var completionTime = session.EndTime ?? DateTime.Now;
         var completionDate = DateOnly.FromDateTime(completionTime);
         var dayStart = completionDate.ToDateTime(TimeOnly.MinValue);
@@ -431,6 +483,7 @@ public sealed class ClientSessionService : ITransient
                 u.CreateTime < nextDay)
             .SumAsync(u => u.Points);
 
+        // 获取历史完成训练的日期列表（用于计算漏训天数 → 衰减积分）
         var finishedTimes = await _sessionRep.AsQueryable()
             .Where(u =>
                 u.ParticipantId == participant.Id &&
@@ -446,16 +499,21 @@ public sealed class ClientSessionService : ITransient
             .Distinct()
             .ToList();
 
+        // 从配置表 xy_point_rule 读取规则（配置表驱动，非硬编码）
         var rules = await _pointRuleRep.AsQueryable()
             .Where(u => u.Code == XyStardustPolicy.DailyTrainingRuleCode || u.Code == XyStardustPolicy.StardustDecayRuleCode)
             .ToListAsync();
         var dailyRule = rules.FirstOrDefault(u => u.Code == XyStardustPolicy.DailyTrainingRuleCode);
         var decayRule = rules.FirstOrDefault(u => u.Code == XyStardustPolicy.StardustDecayRuleCode);
+        // 规则缺失时使用默认值（XyStardustPolicy 纯函数中的常量）
         var dailyPoints = ResolveRulePoints(dailyRule, XyStardustPolicy.DefaultDailyTrainingPoints);
         var dailyLimit = ResolveRuleLimit(dailyRule, XyStardustPolicy.DefaultDailyTrainingLimit);
         var decayPerMissedDay = ResolveRulePoints(decayRule, XyStardustPolicy.DefaultDecayPerMissedDay);
         var maxDecayPoints = ResolveRuleLimit(decayRule, XyStardustPolicy.DefaultMaxDecayPoints);
 
+        // 调用纯函数 XyStardustPolicy.DecideTrainingCompletionReward 计算结算决策
+        // 输入：完成日期、历史完成日期、当日已发放积分、日奖励、日上限、日衰减、衰减上限
+        // 输出：RewardPoints（正向奖励）、DecayPoints（漏训衰减，负数）、MissedDays（漏训天数）
         var decision = XyStardustPolicy.DecideTrainingCompletionReward(
             completionDate,
             previousFinishedDates,
@@ -465,6 +523,7 @@ public sealed class ClientSessionService : ITransient
             decayPerMissedDay,
             maxDecayPoints);
 
+        // 写入积分流水（奖励和衰减分别记录，便于审计追溯）
         var ledgers = new List<XyPointLedger>();
         if (decision.RewardPoints != 0)
         {
@@ -491,6 +550,7 @@ public sealed class ClientSessionService : ITransient
         if (ledgers.Count > 0)
             await _pointLedgerRep.InsertRangeAsync(ledgers);
 
+        // 衰减时推送友好提醒（非诊断化文案，鼓励保持规律训练）
         if (decision.DecayPoints < 0)
         {
             await _notificationRep.InsertAsync(new XyNotification
