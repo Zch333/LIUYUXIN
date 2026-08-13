@@ -108,12 +108,15 @@ public class ParticipantAppService : IDynamicApiController, ITransient
     [HttpPost("account/import"), DisplayName("心忆轻训批量导入学生账号")]
     public async Task<XyAccountImportOutput> ImportStudentAccounts(XyStudentAccountImportInput input)
     {
+        // 输入校验：导入行不能为空
         if (input?.Rows == null || input.Rows.Count == 0) throw Oops.Oh("导入行不能为空");
 
-        // 前置元数据校验：收集全部行级错误后一次性返回，避免半批入库后才发现结构问题
+        // 前置元数据校验：收集全部行级错误后一次性返回
+        // 避免半批入库后才发现结构问题（如必填字段缺失、格式错误等）
         var precheckFailures = ValidateImportRows(input.Rows);
         if (precheckFailures.Count > 0)
         {
+            // 存在前置校验失败：直接返回错误列表，不执行任何入库操作
             return new XyAccountImportOutput
             {
                 BatchNo = string.Empty,
@@ -125,7 +128,8 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         }
 
         // 构造批次号：XYB（XinYi Batch）前缀 + 时间戳 + 三位随机数
-        // 📘 时间戳格式 yyyyMMddHHmmss 保证了同一秒内的导入可按时间先后排列
+        // 时间戳格式 yyyyMMddHHmmss 保证了同一秒内的导入可按时间先后排列
+        // 三位随机数防止同一秒内并发导入产生重复批次号
         var batchNo = $"XYB{DateTime.Now:yyyyMMddHHmmss}{Random.Shared.Next(100, 999)}";
         var output = new XyAccountImportOutput
         {
@@ -134,18 +138,21 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         };
 
         // 逐行迭代尝试创建账号，捕捉异常记录到失败列表
-        // 📘 Select((value, index) => ...)：带索引的 LINQ 投影，用于跟踪行号
+        // Select((value, index) => ...)：带索引的 LINQ 投影，用于跟踪行号
+        // 单行失败不影响其他行的处理（局部失败设计）
         foreach (var row in input.Rows.Select((value, index) => new { Value = value, Index = index }))
         {
+            // 行号优先使用输入的 RowNo，否则使用索引 + 1
             var rowNo = row.Value.RowNo > 0 ? row.Value.RowNo : row.Index + 1;
             try
             {
+                // 调用账号开通服务创建账号和被试档案
                 var provision = await _provisioning.CreateNewAccount(ToCreateInput(row.Value), rowNo);
                 output.SuccessRows.Add(provision);
             }
             catch (Exception ex)
             {
-                // 单行失败不影响其他行的处理
+                // 单行失败不影响其他行的处理：记录失败原因，继续处理下一行
                 output.FailedRows.Add(new XyAccountImportFailureOutput
                 {
                     RowNo = rowNo,
@@ -156,11 +163,14 @@ public class ParticipantAppService : IDynamicApiController, ITransient
             }
         }
 
+        // 统计成功和失败数量
         output.SuccessCount = output.SuccessRows.Count;
         output.FailedCount = output.FailedRows.Count;
+        // 取第一行的项目 ID 和学校 ID 作为批次元数据（假设同一批次属于同一项目/学校）
         var firstRow = input.Rows.First();
 
         // 记录本次导入的批次信息到 xy_account_batch 表
+        // 批次表用于追溯每次导入的元数据和结果统计
         var batch = await _accountBatchRep.AsInsertable(new XyAccountBatch
         {
             BatchNo = batchNo,
@@ -174,7 +184,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         }).ExecuteReturnEntityAsync();
         output.BatchId = batch.Id;
 
-        // 写入批量导入审计日志
+        // 写入批量导入审计日志：记录成功/失败数量和失败明细（合规要求）
         await WriteAdminAudit("AccountImport", null, firstRow.ProjectId, $"批量导入学生账号：成功{output.SuccessCount}，失败{output.FailedCount}",
             new { output.BatchNo, output.TotalCount, output.SuccessCount, output.FailedCount, output.FailedRows });
         return output;

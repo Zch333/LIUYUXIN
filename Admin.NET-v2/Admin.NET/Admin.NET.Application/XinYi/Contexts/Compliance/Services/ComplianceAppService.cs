@@ -113,16 +113,23 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     [UnitOfWork]
     public async Task ApproveDataRequest(XyApproveInput input)
     {
+        // 审批意见必填：合规要求审批必须留下书面理由
         if (string.IsNullOrWhiteSpace(input.Remark)) throw Oops.Oh("审批意见不能为空");
 
+        // 查询数据申请记录：不存在则 Fail Fast
         var entity = await _dataRequestRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("数据申请不存在");
+        // 合规访问校验：确保当前用户有权访问该被试的数据（ABAC 数据范围控制）
         var participant = await EnsureComplianceParticipantAccess(entity.ParticipantId);
+        // 状态机校验：只有 Pending 状态的申请才能审批
         if (!XyReviewStateMachine.IsApprovable(entity.Status)) throw Oops.Oh("数据申请已审批，不能重复审批");
 
-        // 🛡️ 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS，
-        // 并发/重入下仅一个请求能完成 Pending→目标态 转换，副作用动作（导出/删除/退出）不会重复执行。
+        // 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS
+        // 并发/重入下仅一个请求能完成 Pending→目标态 转换
+        // 副作用动作（导出/删除/退出）不会重复执行
         var target = XyReviewStateMachine.ResolveDataRequestApprovalTarget(input.Approved);
         var reviewTime = DateTime.Now;
+        // CAS 更新：只更新 Status == Pending 的记录，防止并发重复审批
+        // affected != 1 说明状态已被其他请求改变（并发冲突）
         var affected = await _dataRequestRep.AsUpdateable()
             .SetColumns(u => new XyDataRequest
             {
@@ -135,12 +142,14 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .ExecuteCommandAsync();
         if (affected != 1) throw Oops.Oh("数据申请状态已变化，不能重复审批");
 
+        // 审批通过时执行对应的副作用动作（导出/删除/退出）
         if (input.Approved)
         {
             entity.Status = target;
             await ExecuteApprovedDataRequest(entity, participant, input.Remark);
         }
 
+        // 写入合规审计日志：记录审批行为（合规要求）
         await WriteComplianceAudit("DataRequestApprove", entity.ParticipantId, participant.ProjectId, $"数据申请{(input.Approved ? "通过" : "拒绝")}：{input.Remark}");
     }
 
@@ -186,17 +195,22 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     [UnitOfWork]
     public async Task ApproveExport(XyApproveInput input)
     {
+        // 审批意见必填：合规要求审批必须留下书面理由
         if (string.IsNullOrWhiteSpace(input.Remark)) throw Oops.Oh("审批意见不能为空");
 
+        // 查询导出申请记录：不存在则 Fail Fast
         var entity = await _exportRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("导出申请不存在");
+        // 合规访问校验：确保当前用户有权访问该项目的数据（ABAC 数据范围控制）
         await EnsureComplianceProjectAccess(entity.ProjectId);
+        // 状态机校验：只有 Pending 状态的申请才能审批
         if (!XyReviewStateMachine.IsApprovable(entity.Status)) throw Oops.Oh("导出申请已审批，不能重复审批");
 
-        // 🛡️ 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS。
-        // 无此前置条件时 Completed→Approved 会让 Worker 重复生成、Rejected→Approved 可回退审批结论。
-        // 审批通过置 Approved（排队态）：Worker 以条件更新原子领取后才转 Processing。
+        // 审阅报告 P1-3：审批状态转换必须是带旧状态条件的数据库 CAS
+        // 无此前置条件时 Completed→Approved 会让 Worker 重复生成、Rejected→Approved 可回退审批结论
+        // 审批通过置 Approved（排队态）：Worker 以条件更新原子领取后才转 Processing
         var target = XyReviewStateMachine.ResolveExportApprovalTarget(input.Approved);
         var reviewTime = DateTime.Now;
+        // CAS 更新：只更新 Status == Pending 的记录，防止并发重复审批
         var affected = await _exportRep.AsUpdateable()
             .SetColumns(u => new XyExportJob
             {
@@ -209,6 +223,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .ExecuteCommandAsync();
         if (affected != 1) throw Oops.Oh("导出申请状态已变化，不能重复审批");
 
+        // 写入合规审计日志：记录审批行为（合规要求）
         await WriteComplianceAudit("ExportApprove", null, entity.ProjectId, $"导出申请{(input.Approved ? "通过" : "拒绝")}：{input.Remark}");
     }
 
@@ -223,22 +238,27 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     [HttpGet("export/download/{id:long}"), DisplayName("心忆轻训合规导出下载")]
     public async Task<FileResult> DownloadExport(long id)
     {
-
+        // 查询导出任务记录：不存在则 Fail Fast
         var exportJob = await _exportRep.GetByIdAsync(id) ?? throw Oops.Oh("导出任务不存在");
+        // 合规访问校验：确保当前用户有权下载该项目的导出文件（ABAC 数据范围控制）
         await EnsureComplianceProjectAccess(exportJob.ProjectId);
+        // 断言导出任务可下载：完成态 + 文件就绪 + 未过期
         AssertExportDownloadable(exportJob);
 
         // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
         XyExportDownloadStream? download = null;
         XyExportDownloadLog? downloadLog = null;
+        // 所有权转移标记：流已交给 FileStreamResult 管理，当前方法不再负责释放
         var ownershipTransferred = false;
         try
         {
+            // 读取导出文件并验签解密：返回 XYENC3 分块解密流
             download = await ReadExportForDownload(exportJob, requestAborted);
 
             // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
-            // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"。
+            // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"
+            // 这是关键的审计语义：Started 表示开始下载，Completed/Aborted 表示真正完成/中断
             downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
             {
                 ExportJobId = id,
@@ -250,8 +270,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
 
             // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
+            // XyExportDownloadTrackingStream 包装解密流，在流关闭时自动回写审计终态
             var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
             var result = new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
+            // 标记所有权已转移：FileStreamResult 会负责释放流资源
             ownershipTransferred = true;
             return result;
         }
