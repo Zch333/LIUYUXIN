@@ -649,6 +649,7 @@ public sealed class ClientSessionService : ITransient
 
     // ---- G1/G3 接线辅助：Session 令牌、难度推荐、压力序列、对照阅读参数 ----
 
+    // Session 令牌缓存前缀：令牌与 Session 一一对应，作为 Trial 上报验签密钥
     private const string SessionTokenCachePrefix = "xy:sess:token:";
     // 覆盖 2 小时合法训练窗口 + 前端 24 小时补传 TTL，并保留 1 小时时钟/队列余量。
     private static readonly TimeSpan SessionTokenLifetime =
@@ -657,7 +658,9 @@ public sealed class ClientSessionService : ITransient
     /// <summary>生成并缓存当次 Session HMAC 令牌，生命周期覆盖客户端离线补传窗口。</summary>
     private string IssueSessionToken(long sessionId)
     {
+        // 令牌绑定 SessionId + 当前用户 + 随机盐：不可预测、不可跨 Session 复用
         var token = XyHash.Sha256($"{sessionId}:{_userManager.UserId}:{Guid.NewGuid():N}");
+        // TTL 覆盖训练窗口 + 补传窗口 + 时钟/队列余量（见 SessionTokenLifetime 注释）
         _sysCacheService.Set($"{SessionTokenCachePrefix}{sessionId}", token, SessionTokenLifetime);
         return token;
     }
@@ -671,8 +674,10 @@ public sealed class ClientSessionService : ITransient
         XyParticipant participant,
         XyTrainingSession session)
     {
+        // 令牌取读：缓存 TTL 与客户端离线补传窗口对齐，过期即视为验签失败
         var token = _sysCacheService.Get<string>($"{SessionTokenCachePrefix}{input.SessionId}");
         string violationReason;
+        // Fail Fast 分支链：缺签 → 令牌缺失/过期 → 签名不匹配，任一违反即拒收
         if (string.IsNullOrWhiteSpace(input.IntegritySignature))
         {
             violationReason = "缺少完整性签名";
@@ -683,6 +688,7 @@ public sealed class ClientSessionService : ITransient
         }
         else
         {
+            // 把上报 Trial 规整为领域摘要值对象，验签前不信任任何前端数值
             var digests = (input.Trials ?? [])
                 .Select(t => new XyTrialIntegrity.TrialDigest(
                     t.TrialIndex,
@@ -697,6 +703,7 @@ public sealed class ClientSessionService : ITransient
                     DifficultyLevel: t.DifficultyLevel ?? string.Empty))
                 .ToList();
 
+            // HMAC-SHA256 完整性校验由 Domain 纯函数执行：全部 Trial 摘要 + 计数 + 令牌重算签名
             var verified = XyTrialIntegrity.Verify(
                 token,
                 input.SessionId,
@@ -708,6 +715,7 @@ public sealed class ClientSessionService : ITransient
             violationReason = "签名不匹配";
         }
 
+        // 拒收必留痕：完整性违反一律落审计，证据独立于业务事务
         var audit = new XyAuditEvent
         {
             UserId = _userManager.UserId,
@@ -729,6 +737,7 @@ public sealed class ClientSessionService : ITransient
         XyParticipant participant,
         XyTrainingTask task)
     {
+        // 难度推荐输入：仅取已最终完成且含有效 Trial 的最近 6 场历史，口径与自适应规则一致
         var recentSessions = await _sessionRep.AsQueryable()
             .Where(u =>
                 u.ParticipantId == participant.Id
@@ -745,8 +754,10 @@ public sealed class ClientSessionService : ITransient
             .ToList();
         var recentResults = recentAccuracyRates.Select(r => r >= 0.6).ToList();
 
+        // 压力序列作为安全阀输入：当日与近 7 日情绪日志压力值参与难度下压决策
         var (todayStress, recent7DayStresses) = await LoadStressSeries(participant.Id);
 
+        // 连续失败计数：最近一场低于下调阈值即按满额计，交给各任务型纯函数决策
         const int breakThreshold = 5;
         var consecutiveFailures = recentAccuracyRates.Count > 0
             && recentAccuracyRates[^1] <= XyNBackAdaptive.DownAccuracyThreshold
@@ -755,6 +766,7 @@ public sealed class ClientSessionService : ITransient
 
         var currentLevel = ResolveCurrentLevel(task);
 
+        // 按任务类型分派对应纯函数：全部计算无副作用，可独立单测
         return task.TaskType switch
         {
             XyTaskTypeEnum.NBack => XyDifficultyRecommender.ForNBack(
@@ -779,6 +791,7 @@ public sealed class ClientSessionService : ITransient
     private async Task<(double TodayStress, List<double> Recent7Days)> LoadStressSeries(long participantId)
     {
         var since = DateTime.Today.AddDays(-7);
+        // 取近 7 日已完成的情绪日志 Session；无数据返回空序列，难度安全阀自然不触发
         var emotionSessions = await _sessionRep.AsQueryable()
             .Where(u =>
                 u.ParticipantId == participantId
@@ -791,6 +804,7 @@ public sealed class ClientSessionService : ITransient
         if (emotionSessions.Count == 0) return (0, []);
 
         var sessionIds = emotionSessions.Select(u => u.Id).ToList();
+        // 批量取情绪 payload，避免逐 Session 查 Trial（性能口径）
         var payloads = await _trialRep.AsQueryable()
             .Where(u => sessionIds.Contains(u.SessionId))
             .Select(u => new { u.SessionId, u.StimulusPayloadJson })
@@ -814,6 +828,7 @@ public sealed class ClientSessionService : ITransient
 
     private static int ResolveCurrentLevel(XyTrainingTask task)
     {
+        // 兜底难度：任务未配置参数时按任务类型给默认起点，保证 StartSession 不中断
         var fallback = task.TaskType switch
         {
             XyTaskTypeEnum.NBack => 2,
@@ -825,6 +840,7 @@ public sealed class ClientSessionService : ITransient
             && string.IsNullOrWhiteSpace(task.ParamsJson))
             return fallback;
 
+        // 配置表驱动：优先从 DifficultyRuleJson / ParamsJson 解析难度起点，配置非法回退默认值
         try
         {
             foreach (var json in new[] { task.DifficultyRuleJson, task.ParamsJson })
@@ -848,6 +864,7 @@ public sealed class ClientSessionService : ITransient
 
     private static int CountTrailingTrue(IReadOnlyList<bool> values)
     {
+        // 统计最近连续达标场次：数字倒背自适应连续进步判定使用
         var c = 0;
         for (var i = values.Count - 1; i >= 0; i--)
         {
@@ -863,6 +880,7 @@ public sealed class ClientSessionService : ITransient
         if (task.TaskType != XyTaskTypeEnum.ControlReading)
             return task.ParamsJson;
 
+        // 对照阅读内容注入：仅对照任务触发，优先项目级启用内容，否则回退全局启用内容
         var content = (await _controlContentRep.AsQueryable()
             .Where(u => u.ProjectId == projectId && u.IsEnabled)
             .OrderBy(u => u.CreateTime, OrderByType.Desc)
@@ -878,6 +896,7 @@ public sealed class ClientSessionService : ITransient
 
         if (content is null) return task.ParamsJson ?? "{}";
 
+        // ParamsJson 合并注入后返回给前端，最小阅读秒数缺省 120s 保底
         try
         {
             var root = string.IsNullOrWhiteSpace(task.ParamsJson)
@@ -890,6 +909,7 @@ public sealed class ClientSessionService : ITransient
             root["minReadSeconds"] = root.TryGetValue("minReadSeconds", out var m) ? m : 120;
             return JsonSerializer.Serialize(root);
         }
+        // ParamsJson 非法时重建最小结构，保证对照阅读任务不被配置脏数据阻断
         catch (JsonException)
         {
             return JsonSerializer.Serialize(new
@@ -919,6 +939,7 @@ public sealed class ClientSessionService : ITransient
         return 3;
     }
 
+    // 情绪日志备注提取：解析失败静默返回空串，不阻断风险扫描
     private static string ExtractEmotionNote(string payloadJson)
     {
         if (string.IsNullOrWhiteSpace(payloadJson)) return string.Empty;
@@ -937,6 +958,7 @@ public sealed class ClientSessionService : ITransient
 
     private async Task PublishRiskAlert(XyParticipant participant, XyRiskAlert alert)
     {
+        // 收件人收敛：仅班主任/导师，无人可通知时静默跳过
         var xyClass = await _classRep.GetByIdAsync(participant.ClassId);
         var teacherUserIds = new[] { xyClass?.TeacherUserId, xyClass?.AdvisorUserId }
             .Where(u => u.HasValue && u.Value > 0)
@@ -945,6 +967,7 @@ public sealed class ClientSessionService : ITransient
             .ToList();
         if (teacherUserIds.Count == 0) return;
 
+        // 脱敏红线：通知内容只用脱敏编号，不出现学生实名
         var title = alert.RiskLevel >= XyRiskLevelEnum.Red ? "心忆轻训红色风险预警" : "心忆轻训风险预警";
         var content = $"被试 {XyDataMasker.MaskCode(participant.ParticipantNo)} 触发{alert.RiskLevel}预警，请及时进入教师端处理。";
 
@@ -956,6 +979,7 @@ public sealed class ClientSessionService : ITransient
             IsRead = false
         }).ToList());
 
+        // 双通道送达：站内通知 + 系统消息，保证教师在驾驶舱与消息中心均可见
         await _messageService.SendUsers(new MessageInput
         {
             UserIds = teacherUserIds,

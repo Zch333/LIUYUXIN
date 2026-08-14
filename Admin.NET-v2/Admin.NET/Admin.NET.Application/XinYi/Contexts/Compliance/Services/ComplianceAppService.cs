@@ -321,15 +321,20 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     }
 
     [HttpPost("audit/page"), DisplayName("心忆轻训操作审计分页")]
+    // 合规端操作审计分页：向合规官/系统管理员/项目 PI 提供全平台操作留痕查询，是事后审计核查的主入口
     public async Task<SqlSugarPagedList<XyComplianceAuditEventOutput>> AuditPage(XyPageInput input)
     {
+        // 数据范围收缩：平台级角色返回 null 表示全局可见，项目 PI 仅能查看名下项目的审计事件
         var projectIds = await GetComplianceProjectIds();
 
+        // 项目范围过滤是权限底线，先于业务条件生效，防止跨项目读取他组操作留痕
         var page = await _auditRep.AsQueryable()
             .WhereIF(projectIds != null, u => u.ProjectId.HasValue && projectIds.Contains(u.ProjectId.Value))
+            // 项目/被试/关键词三级可选过滤：关键词同时命中动作名与摘要，便于按操作类型或对象快速定位
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
             .WhereIF(input.ParticipantId.HasValue, u => u.ParticipantId == input.ParticipantId)
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Action.Contains(input.Keyword) || u.Summary.Contains(input.Keyword))
+            // 按事件时间倒序：最新留痕在前，符合审计追溯习惯
             .OrderByDescending(u => u.EventTime)
             .Select(u => new XyComplianceAuditEventOutput
             {
@@ -344,21 +349,27 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 载荷摘要可能包含手机号/被试编号等个人标识，输出前统一脱敏，避免合规端查询界面二次泄露
         foreach (var item in page.Items) item.PayloadSummary = XyDataMasker.JsonSummary(item.PayloadSummary);
 
+        // 审计自我留痕：查阅审计记录本身即敏感操作，同样写入审计事件，防止"查审计"行为脱离监管
         await WriteComplianceAudit("ComplianceAuditRead", input.ParticipantId, input.ProjectId, $"操作审计分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
     }
 
     [HttpPost("consent/page"), DisplayName("心忆轻训知情同意记录分页")]
+    // 知情同意记录分页：签署模板版本 + 签名哈希构成签署链证据，供伦理与合规核查"谁在何时签了哪个版本"
     public async Task<SqlSugarPagedList<XyComplianceConsentRecordOutput>> ConsentPage(XyPageInput input)
     {
         var projectIds = await GetComplianceProjectIds();
 
+        // 关联被试表取被试编号；项目范围过滤以被试所属项目为锚，保证与数据范围口径一致
         var page = await _consentRecordRep.AsQueryable()
             .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
             .WhereIF(projectIds != null, (u, p) => projectIds.Contains(p.ProjectId))
+            // 按被试过滤签署记录，便于核查单个被试的完整同意链
             .WhereIF(input.ParticipantId.HasValue, (u, p) => u.ParticipantId == input.ParticipantId)
+            // 按签署时间倒序：最近一次同意状态排前，反映当前有效的同意版本
             .OrderByDescending((u, p) => u.SignedTime)
             .Select((u, p) => new XyComplianceConsentRecordOutput
             {
@@ -373,21 +384,25 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 被试编号与签名哈希均为高敏标识：编号可反查真人，哈希可被离线字典攻击，输出前必须脱敏
         foreach (var item in page.Items)
         {
             item.ParticipantNo = XyDataMasker.MaskCode(item.ParticipantNo);
             item.SignatureHash = XyDataMasker.MaskCode(item.SignatureHash);
         }
 
+        // 查阅同意记录属合规敏感操作，写入审计留痕
         await WriteComplianceAudit("ComplianceConsentRead", input.ParticipantId, null, $"知情同意记录分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
     }
 
     [HttpPost("guardian-consent/page"), DisplayName("心忆轻训家长授权分页")]
+    // 家长授权分页：未成年被试须有监护人书面授权（文件引用存 MinIO），授权状态是数据合规准入的必要条件
     public async Task<SqlSugarPagedList<XyComplianceGuardianConsentOutput>> GuardianConsentPage(XyPageInput input)
     {
         var projectIds = await GetComplianceProjectIds();
 
+        // 关联被试表取编号并按其所属项目过滤，保证监护人授权记录与项目数据范围对齐
         var page = await _guardianConsentRep.AsQueryable()
             .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
             .WhereIF(projectIds != null, (u, p) => projectIds.Contains(p.ProjectId))
@@ -405,21 +420,25 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 监护人姓名与被试编号均为个人标识，按 Masker 规则脱敏后再输出
         foreach (var item in page.Items)
         {
             item.ParticipantNo = XyDataMasker.MaskCode(item.ParticipantNo);
             item.GuardianName = XyDataMasker.MaskName(item.GuardianName);
         }
 
+        // 家长授权属未成年人保护敏感记录，查阅行为写入审计留痕
         await WriteComplianceAudit("ComplianceGuardianConsentRead", input.ParticipantId, null, $"家长授权记录分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
     }
 
     [HttpPost("risk-audit/page"), DisplayName("心忆轻训风险处理审计分页")]
+    // 风险处理审计分页：展示风险预警触发到处置的完整闭环（触发/处置时间成对留痕），处置时效本身是可审计项
     public async Task<SqlSugarPagedList<XyComplianceRiskAuditOutput>> RiskAuditPage(XyPageInput input)
     {
         var projectIds = await GetComplianceProjectIds();
 
+        // 关联被试表取编号并按项目范围过滤；风险等级与触发原因不脱敏，供合规研判原始依据
         var page = await _riskAlertRep.AsQueryable()
             .LeftJoin<XyParticipant>((u, p) => u.ParticipantId == p.Id)
             .WhereIF(projectIds != null, (u, p) => projectIds.Contains(p.ProjectId))
@@ -438,20 +457,25 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 被试编号脱敏后再输出；风险等级/触发原因保留原文，是合规研判所需的核心证据
         foreach (var item in page.Items) item.ParticipantNo = XyDataMasker.MaskCode(item.ParticipantNo);
 
+        // 风险数据属高敏范畴，查阅行为写入审计留痕
         await WriteComplianceAudit("ComplianceRiskAuditRead", input.ParticipantId, null, $"风险审计分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
     }
 
     [HttpPost("data-lock/page"), DisplayName("心忆轻训数据锁库审计分页")]
+    // 锁库审计分页：锁库版本 + 全量哈希是锁库写保护的核心证据链——锁定后原始数据不可改，导出必须关联锁库版本溯源
     public async Task<SqlSugarPagedList<XyComplianceDataLockOutput>> DataLockPage(XyPageInput input)
     {
         var projectIds = await GetComplianceProjectIds();
 
+        // 按项目范围过滤；哈希与锁库原因不做脱敏，是核验数据未被篡改的原始依据
         var page = await _dataLockRep.AsQueryable()
             .WhereIF(projectIds != null, u => projectIds.Contains(u.ProjectId))
             .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
+            // 按创建时间倒序：最近一次锁库版本排前
             .OrderByDescending(u => u.CreateTime)
             .Select(u => new XyComplianceDataLockOutput
             {
@@ -465,6 +489,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 锁库记录属合规关键证据，查阅行为写入审计留痕
         await WriteComplianceAudit("ComplianceDataLockRead", null, input.ProjectId, $"锁库审计分页读取：Page={input.Page}, PageSize={input.PageSize}");
         return page;
     }
@@ -473,6 +498,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     // 私有辅助方法
     // ============================================================================
 
+    // 已批准数据申请的执行分发：按申请类型落地不同合规动作，每个分支都必须落审计留痕
     private async Task ExecuteApprovedDataRequest(XyDataRequest request, XyParticipant participant, string remark)
     {
         switch (request.RequestType)
@@ -480,6 +506,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             case XyDataRequestTypeEnum.Export:
                 // 审阅报告 review-2 P0-1：个人数据任务只能由已批准的数据请求内部创建，
                 // 用途/来源/主体不可变字段显式落库，不再依赖 DatasetType 字符串前缀表达法律目的。
+                // 由已批准的数据请求派生导出任务：状态直接置 Approved 继承审批结论，不再重复走人工审批
                 await _exportRep.InsertAsync(new XyExportJob
                 {
                     ProjectId = participant.ProjectId,
@@ -491,6 +518,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                     ApplyReason = $"个人数据导出申请 RequestId={request.Id}; Remark={remark}",
                     Status = XyReviewStatusEnum.Approved
                 });
+                // 导出动作留痕：记录主体与项目，便于回溯"谁发起了本次个人数据导出"
                 await WriteComplianceAudit("DataRequestExportQueued", participant.Id, participant.ProjectId,
                     $"个人数据导出申请已进入生成队列：RequestId={request.Id}, Remark={remark}");
                 break;
@@ -498,27 +526,33 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             case XyDataRequestTypeEnum.Delete:
                 // 审阅报告 P1-2：删除=按 XyErasurePolicy 逐表策略的"撤回直接身份绑定"，
                 // 科研结果数据匿名保留、法定/审计记录最小化保留，不做物理删除暗示。
+                // 擦除落地后申请流转为 Completed；擦除摘要统一由策略层生成，保证各调用点措辞一致
                 await AnonymizeParticipant(participant);
                 request.Status = XyReviewStatusEnum.Completed;
                 await _dataRequestRep.AsUpdateable(request).UpdateColumns(u => u.Status).ExecuteCommandAsync();
+                // 删除（匿名化）留痕：摘要由 ErasurePolicy 统一构建，是向监管证明"最小化保留"的书面证据
                 await WriteComplianceAudit("DataRequestDeleteAnonymized", participant.Id, participant.ProjectId,
                     XyErasurePolicy.BuildDeletionAuditSummary(request.Id, remark));
                 break;
 
             case XyDataRequestTypeEnum.Withdraw:
+                // 退出研究状态流转：被试状态与同意状态同步撤回，退出后不再具备继续参与训练的法律基础
                 participant.Status = XyParticipantStatusEnum.Withdrawn;
                 participant.ConsentStatus = XyConsentStatusEnum.Withdrawn;
                 await _participantRep.AsUpdateable(participant).UpdateColumns(u => new { u.Status, u.ConsentStatus }).ExecuteCommandAsync();
+                // 停用个人训练计划：仅禁用不删除，保留历史训练数据供科研追溯
                 await _trainingPlanRep.AsUpdateable()
                     .SetColumns(u => u.IsEnabled == false)
                     .Where(u => u.ParticipantId == participant.Id)
                     .ExecuteCommandAsync();
                 request.Status = XyReviewStatusEnum.Completed;
                 await _dataRequestRep.AsUpdateable(request).UpdateColumns(u => u.Status).ExecuteCommandAsync();
+                // 退出生效留痕：审计写明"已停用训练计划"，证明退出申请不仅改了状态位、连带停用了数据产生通道
                 await WriteComplianceAudit("DataRequestWithdrawEffective", participant.Id, participant.ProjectId,
                     $"退出研究申请已生效并停用个人训练计划：RequestId={request.Id}, Remark={remark}");
                 break;
 
+            // 未知申请类型 Fail Fast：新增类型未接入执行分支时必须显式阻断，防止被静默漏处理
             default:
                 throw Oops.Oh("不支持的数据申请类型");
         }
@@ -532,11 +566,15 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     /// </summary>
     private async Task AnonymizeParticipant(XyParticipant participant)
     {
+        // 匿名编码带项目前缀 + 随机段：同项目内无碰撞，且无法从编码反推原始身份
         var anonymousCode = $"ANON-{participant.ProjectId}-{Guid.NewGuid():N}";
+        // 先留存账号绑定关系再覆盖：编号即将被匿名编码替换，后续擦除系统账号依赖此原始值
         var originalUserId = participant.UserId;
 
+        // 撤回直接身份绑定：账号引用与编号立即脱钩，科研结果表仅靠 ParticipantId 串联、保持匿名可分析
         participant.UserId = 0;
         participant.ParticipantNo = anonymousCode;
+        // 学校/班级/年级/性别/年龄段属准标识符：组合后可重识别个体，必须一并清零（审阅报告 P1-2 补齐项）
         participant.SchoolId = 0;
         participant.ClassId = 0;
         participant.GradeName = string.Empty;
@@ -544,10 +582,12 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         participant.AgeRange = string.Empty;
         participant.ConsentStatus = XyConsentStatusEnum.Withdrawn;
         participant.GuardianConsentStatus = XyConsentStatusEnum.Withdrawn;
+        // 分组引用置空并回落最低风险档：匿名化后不再参与分组比较与风险追踪
         participant.RctGroupId = null;
         participant.RiskLevel = XyRiskLevelEnum.Green;
         participant.Status = XyParticipantStatusEnum.Withdrawn;
 
+        // 仅更新擦除字段白名单：锁定最小改动面，避免误触科研追溯所需的其他字段
         await _participantRep.AsUpdateable(participant)
             .UpdateColumns(u => new
             {
@@ -566,6 +606,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             })
             .ExecuteCommandAsync();
 
+        // 停用个人训练计划：身份解绑后不再产生新训练数据，禁用而非删除以保留历史轨迹
         await _trainingPlanRep.AsUpdateable()
             .SetColumns(u => u.IsEnabled == false)
             .Where(u => u.ParticipantId == participant.Id)
@@ -579,8 +620,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .Where(u => u.ParticipantId == participant.Id)
             .ExecuteCommandAsync();
 
+        // 边界条件：无账号绑定的导入型被试不存在系统账号记录，直接返回避免无效更新
         if (originalUserId <= 0) return;
 
+        // 系统账号同步擦除：实名/昵称与全部联系方式、证件号清空，账号禁用以切断登录通道
         await _sysUserRep.AsUpdateable()
             .SetColumns(u => u.RealName == anonymousCode)
             .SetColumns(u => u.NickName == anonymousCode)
@@ -596,6 +639,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .ExecuteCommandAsync();
     }
 
+    // 审计留痕用客户端 IP 溯源：IP 是下载日志的定位依据，必须取自服务端受信链路，客户端无法伪造
     private string ResolveClientIp()
     {
         // 🛡️ 审阅报告 P1-5：业务代码绝不直接信任 X-Forwarded-For 原始请求头（直连客户端可伪造）。
@@ -605,10 +649,13 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         return _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
     }
 
+    // 合规数据范围守卫核心：平台级角色返回 null 表示不受项目限制；项目 PI 返回名下项目 ID 白名单
     private async Task<List<long>?> GetComplianceProjectIds()
     {
+        // 系统管理员与合规官对全平台合规数据全局可见，null 即"不过滤"哨兵值
         if (await _accessGuard.HasAnyRole([XyResearchAccessPolicy.SystemAdminRoleCode, XyResearchAccessPolicy.ComplianceOfficerRoleCode])) return null;
 
+        // PI 身份双重来源：项目负责人字段直查 + 项目成员表 xinyi_pi 角色，防止 PI 交接或多角色下漏掉项目范围
         var piProjectIds = await _projectRep.AsQueryable()
             .Where(u => u.PiUserId == _userManager.UserId)
             .Select(u => u.Id)
@@ -619,26 +666,34 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .Select(u => u.ProjectId)
             .ToListAsync();
 
+        // 两来源并集去重：任一来源命中即视为有权访问该项目的合规数据
         return piProjectIds.Concat(memberProjectIds).Distinct().ToList();
     }
 
+    // 项目级合规访问校验：平台角色直接放行（null），项目角色越界即 Fail Fast，后续操作无需重复判断
     private async Task EnsureComplianceProjectAccess(long projectId)
     {
         var projectIds = await GetComplianceProjectIds();
+        // 边界条件：仅当存在白名单（非平台角色）时才校验归属，白名单不含目标项目即越权拒止
         if (projectIds != null && !projectIds.Contains(projectId)) throw Oops.Oh("无该项目合规数据访问权限");
     }
 
+    // 被试级合规访问校验：先确认存在性，再按被试所属项目校验数据范围，阻断跨项目枚举被试
     private async Task<XyParticipant> EnsureComplianceParticipantAccess(long participantId)
     {
         var participant = await _participantRep.GetByIdAsync(participantId) ?? throw Oops.Oh("被试不存在");
+        // 复用项目级校验：统一的数据范围闸口，避免各调用点自行实现导致口径不一致
         await EnsureComplianceProjectAccess(participant.ProjectId);
         return participant;
     }
 
+    // 下载前置校验（不变量）：导出必须处于 Completed 且文件就位才可下载，是验签与审计前的最后一道业务闸口
     private static void AssertExportDownloadable(XyExportJob exportJob)
     {
+        // 状态与文件双重校验：任一不满足即拒止，防止下载未生成或已被清理的文件
         if (exportJob.Status != XyReviewStatusEnum.Completed || string.IsNullOrWhiteSpace(exportJob.FileUrl))
             throw Oops.Oh("导出任务尚未生成完成，不能下载");
+        // 有效期边界：过期文件须重新申请，符合"导出数据限期可获取"的最小化留存原则
         if (exportJob.ExpireTime.HasValue && exportJob.ExpireTime.Value < DateTime.Now)
             throw Oops.Oh("导出文件已过期，请重新申请");
     }
@@ -652,20 +707,24 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             return await XyExportFileStore.OpenVerifiedDownloadAsync(
                 exportJob.FileUrl, cancellationToken, XyExportJobWorker.BuildAssociatedData(exportJob));
         }
+        // 文件缺失：统一业务话术，不暴露实际存储路径与内部目录结构
         catch (FileNotFoundException)
         {
             throw Oops.Oh("导出文件不存在或已清理，请重新申请");
         }
+        // 客户端主动中断下载：非错误场景，原样重抛交由框架处理
         catch (OperationCanceledException)
         {
             throw;
         }
+        // 其他读取异常（验签失败/文件损坏等）：统一脱敏话术，内部细节不外泄
         catch (Exception)
         {
             throw Oops.Oh("导出文件不可读取，请联系管理员复核");
         }
     }
 
+    // 前置失败兜底：异常路径下显式释放解密流，释放失败只告警不抛出，绝不掩盖原始业务异常
     private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
     {
         try
@@ -678,6 +737,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         }
     }
 
+    // Started 终态裁决：仅当记录仍为 Started 才回写 Aborted，与追踪流的 Completed 互斥，防止终态被覆盖
     private async Task AbortDownloadLogAsync(long logId)
     {
         try
@@ -688,19 +748,23 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                     Status = XyExportDownloadStatusEnum.Aborted,
                     CompletedTime = DateTime.Now
                 })
+                // 条件更新自带乐观并发保护：已被追踪流终结为 Completed 的记录不会被误改回 Aborted
                 .Where(u => u.Id == logId && u.Status == XyExportDownloadStatusEnum.Started)
                 .ExecuteCommandAsync();
         }
         catch (Exception ex)
         {
+            // 终结失败仅告警：审计终态回写失败不应吞掉原始下载异常
             _logger.LogWarning(ex, "心忆合规导出下载 Started 终结失败 LogId={LogId}", logId);
         }
     }
 
+    // 审计事件统一写入入口（副作用）：所有合规端读取与审批/流转动作均经此留痕，操作者与时间由服务端权威生成
     private Task WriteComplianceAudit(string action, long? participantId, long? projectId, string summary)
     {
         return _auditRep.InsertAsync(new XyAuditEvent
         {
+            // 操作者取自服务端会话而非客户端参数，保证审计主体不可伪造
             UserId = _userManager.UserId,
             ParticipantId = participantId,
             ProjectId = projectId,

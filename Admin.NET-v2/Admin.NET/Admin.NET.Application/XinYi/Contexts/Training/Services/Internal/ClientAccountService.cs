@@ -139,10 +139,12 @@ public sealed class ClientAccountService : ITransient
     /// </summary>
     public async Task<object> GrowthSummary()
     {
+        // 学生端个人视图：仅限当前登录学生本人数据，防止跨被试数据泄露
         var participant = await _gate.RequireStudentAccess();
 
         // 汇总其历史获取的总积分
         var points = await _pointLedgerRep.AsQueryable().Where(u => u.ParticipantId == participant.Id).SumAsync(u => u.Points);
+        // 星尘结算不变量：衰减仅发生在「恢复训练」结算，当日已发放的奖励不再重复衰减
         var decayedPoints = await _pointLedgerRep.AsQueryable()
             .Where(u => u.ParticipantId == participant.Id && u.SourceType == XyStardustPolicy.StardustDecaySourceType)
             .SumAsync(u => u.Points);
@@ -158,6 +160,7 @@ public sealed class ClientAccountService : ITransient
             .Select(u => DateOnly.FromDateTime(u.Value))
             .Distinct()
             .ToList();
+        // 连续/漏训天数由 XyStardustPolicy 纯函数计算，与星尘奖励决策共享同一口径
         var today = DateOnly.FromDateTime(DateTime.Today);
         var currentStreakDays = XyStardustPolicy.CountCurrentStreak(finishedDates, today);
         var lastFinishedDate = finishedDates.OrderBy(u => u).LastOrDefault();
@@ -167,6 +170,7 @@ public sealed class ClientAccountService : ITransient
         var weekStart = today.AddDays(-6);
         var weeklyFinishedDays = finishedDates.Count(u => u >= weekStart && u <= today);
 
+        // 非诊断化红线：反馈文案限定自我观察，不含任何临床诊断性表述
         return new
         {
             points,
@@ -186,6 +190,7 @@ public sealed class ClientAccountService : ITransient
     {
         var participant = await _gate.RequireStudentAccess();
 
+        // 报告口径：仅统计已最终完成（Finished）的 Session，进行中的训练不计入
         var sessionQuery = _sessionRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished);
         var totalSessions = await sessionQuery.CountAsync();
@@ -209,6 +214,7 @@ public sealed class ClientAccountService : ITransient
         var averageAccuracy = totalTrials == 0 ? 0d : (double)correctTrials / totalTrials;
         // 完成率按「本周 / 近 7 天」粗估：有周会话则用周会话占比上限 1.0，否则用总体准确率作温和建议输入
         var weeklyCompletionRate = totalSessions == 0 ? 0d : Math.Min(1d, weeklySessions / 7d);
+        // 合规兜底：建议文案未通过合规检查时降级为通用免责声明（非诊断化红线）
         var suggestion = XyFeedbackGenerator.ReportSuggestion(weeklyCompletionRate, participant.RiskLevel);
         if (!XyFeedbackGenerator.IsCompliant(suggestion))
             suggestion = XyFeedbackGenerator.Disclaimer();
@@ -255,6 +261,7 @@ public sealed class ClientAccountService : ITransient
         if (peers.Count == 0) return new List<object>();
 
         var peerIds = peers.Select(u => u.Id).ToList();
+        // 积分与完成场次在数据库侧分组聚合，榜单只回传数值，不回传姓名等可识别信息
         var pointRows = await _pointLedgerRep.AsQueryable().ClearFilter()
             .Where(u => peerIds.Contains(u.ParticipantId))
             .GroupBy(u => u.ParticipantId)
@@ -275,10 +282,12 @@ public sealed class ClientAccountService : ITransient
                 Points = pointMap.TryGetValue(u.Id, out var points) ? points : 0,
                 FinishedSessions = sessionMap.TryGetValue(u.Id, out var sessions) ? sessions : 0
             })
+            // 榜单截断 20 名，控制匿名聚合数据的暴露范围
             .OrderByDescending(u => u.Points)
             .ThenByDescending(u => u.FinishedSessions)
             .ThenBy(u => u.ParticipantId)
             .Take(20)
+            // 匿名化展示：仅以同学序号作展示名，学生端不暴露真实姓名
             .Select((u, index) => (object)new
             {
                 rank = index + 1,
@@ -316,10 +325,12 @@ public sealed class ClientAccountService : ITransient
     {
         input ??= new XyPageInput();
         var userId = _userManager.UserId;
+        // 消息隔离：只读当前登录用户自己的消息，不存在跨用户访问面
         var query = _notificationRep.AsQueryable()
             .Where(u => u.UserId == userId && u.IsDelete == false);
 
         var page = await query
+            // 收件箱口径：未读优先、时间倒序分页
             .OrderBy(u => u.IsRead, OrderByType.Asc)
             .OrderBy(u => u.CreateTime, OrderByType.Desc)
             .Select(u => new XyNotificationItemOutput
@@ -347,9 +358,11 @@ public sealed class ClientAccountService : ITransient
     {
         var notification = await _notificationRep.GetByIdAsync(input.Id)
             ?? throw Oops.Oh("消息不存在");
+        // 归属校验：仅本人消息可标已读，防水平越权
         if (notification.UserId != _userManager.UserId)
             throw Oops.Oh("无权操作他人消息");
         notification.IsRead = true;
+        // 只更新已读标记列，避免整行覆盖误伤其他字段
         await _notificationRep.AsUpdateable(notification).UpdateColumns(u => u.IsRead).ExecuteCommandAsync();
     }
 
@@ -359,6 +372,7 @@ public sealed class ClientAccountService : ITransient
     public async Task ReadAllNotifications()
     {
         var userId = _userManager.UserId;
+        // 批量已读限定本人 + 未读 + 未删除，条件更新避免误伤已删除记录
         await _notificationRep.AsUpdateable()
             .SetColumns(u => u.IsRead == true)
             .Where(u => u.UserId == userId && !u.IsRead && !u.IsDelete)

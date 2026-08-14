@@ -285,15 +285,20 @@ public class OperationAppService : IDynamicApiController, ITransient
     [HttpGet("growth"), DisplayName("心忆轻训成长运营统计")]
     public async Task<object> Growth()
     {
+        // 勋章总量：已配置勋章数与已发放勋章数对比，反映激励体系覆盖面。
         var badgeCount = await _badgeRep.AsQueryable().CountAsync();
         var earnedBadgeCount = await _userBadgeRep.AsQueryable().CountAsync();
+        // 星尘流水总积分：积分账本按来源类型分别统计，发放为正、衰减为负。
         var totalPoints = await _pointLedgerRep.AsQueryable().SumAsync(u => u.Points);
+        // 训练奖励积分：来源类型常量由星尘纯函数策略 XyStardustPolicy 统一定义，避免魔法字符串散落。
         var trainingRewardPoints = await _pointLedgerRep.AsQueryable()
             .Where(u => u.SourceType == XyStardustPolicy.TrainingSessionSourceType)
             .SumAsync(u => u.Points);
+        // 衰减积分以负数记账（扣减流水），对外展示取绝对值，避免出现负向统计。
         var decayedPoints = await _pointLedgerRep.AsQueryable()
             .Where(u => u.SourceType == XyStardustPolicy.StardustDecaySourceType)
             .SumAsync(u => u.Points);
+        // 启用中的积分规则数量：运营据此判断奖励/衰减规则配置是否完备。
         var activePointRuleCount = await _pointRuleRep.AsQueryable().Where(u => u.IsEnabled).CountAsync();
 
         return new

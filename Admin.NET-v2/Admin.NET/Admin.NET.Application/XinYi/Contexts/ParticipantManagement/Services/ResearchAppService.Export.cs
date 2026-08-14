@@ -198,22 +198,27 @@ public partial class ResearchAppService
         }
     }
 
+    // 下载前置补偿：流所有权移交 ASP.NET 之前发生异常时，由本方法释放解密流，避免解密句柄与缓冲泄漏。
     private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
     {
         try
         {
+            // 释放解密流的底层流句柄与缓冲区，防止下载前置失败路径泄漏文件资源。
             await download.Content.DisposeAsync();
         }
         catch (Exception ex)
         {
+            // 释放失败仅告警不抛出：资源清理异常不得掩盖下载主异常，审计终态由调用方继续兜底。
             _logger.LogWarning(ex, "心忆科研导出下载前置失败，解密流释放失败");
         }
     }
 
+    // 下载审计终态补偿：把 Started 记录回写为 Aborted，与 Completed 共同构成服务端权威终态，客户端无法伪造"下载完成"。
     private async Task AbortDownloadLogAsync(long logId)
     {
         try
         {
+            // 仅终结仍处于 Started 的记录：条件更新幂等防并发，已写 Completed 的权威证据不被覆盖。
             await _downloadLogRep.AsUpdateable()
                 .SetColumns(u => new XyExportDownloadLog
                 {
@@ -225,6 +230,7 @@ public partial class ResearchAppService
         }
         catch (Exception ex)
         {
+            // 审计回写失败仅告警：下载主异常优先向外传播，终态补偿失败不阻断主错误处理链。
             _logger.LogWarning(ex, "心忆科研导出下载 Started 终结失败 LogId={LogId}", logId);
         }
     }

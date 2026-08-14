@@ -18,6 +18,7 @@ public partial class ResearchAppService
     /// <returns>RCT组别信息列表</returns>
     [HttpGet("rct/group/list"), DisplayName("心忆轻训RCT组别列表")]
     [XyAuthorize(XyRole.Research)]
+    // 组别列表叠加在册分配人数：AssignedCount 让研究者一眼看到各组当前规模与失衡度。
     public async Task<List<XyRctGroupOutput>> RctGroupList([FromQuery] long projectId)
     {
         await EnsureResearchProjectAccess(projectId);
@@ -56,6 +57,7 @@ public partial class ResearchAppService
     /// <returns>组别主键Id</returns>
     [HttpPost("rct/group"), DisplayName("心忆轻训保存RCT组别")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 组别是盲态配置载体：保存前必须先过项目范围校验与锁库守卫，锁定后组别配置即固化证据。
     public async Task<long> SaveRctGroup(XyRctGroupInput input)
     {
         await EnsureResearchProjectAccess(input.ProjectId);
@@ -66,9 +68,11 @@ public partial class ResearchAppService
         input.GroupCode = input.GroupCode.Trim();
         input.BlindLabel = input.BlindLabel.Trim();
 
+        // 组别编码在项目内唯一：编码进入随机化记录与报告，冲突会破坏分配口径与盲态核对。
         if (await _groupRep.IsAnyAsync(u => u.ProjectId == input.ProjectId && u.GroupCode == input.GroupCode && u.Id != input.Id))
             throw Oops.Oh("同一项目下RCT组别编码不能重复");
 
+        // 更新分支双重防线：记录必须归属当前项目，且组别自身未锁定才允许修改。
         if (input.Id > 0)
         {
             var entity = await _groupRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("RCT组别不存在");
@@ -83,6 +87,7 @@ public partial class ResearchAppService
             return entity.Id;
         }
 
+        // 新增组别默认未锁定，等待后续 LockRct 固锁盲态配置后进入证据链。
         var newEntity = await _groupRep.AsInsertable(new XyRctGroup
         {
             ProjectId = input.ProjectId,
@@ -101,6 +106,7 @@ public partial class ResearchAppService
     /// <param name="id">组别主键Id</param>
     [HttpDelete("rct/group/{id:long}"), DisplayName("心忆轻训删除RCT组别")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 删除组别的两道不变量：项目未锁库且组别未锁定，同时无任何被试分配到该组。
     public async Task DeleteRctGroup(long id)
     {
 
@@ -108,6 +114,7 @@ public partial class ResearchAppService
         await EnsureResearchProjectAccess(entity.ProjectId);
         await EnsureProjectWritable(entity.ProjectId);
 
+        // 组锁定后即构成盲态证据，禁止删除；已有分配记录的组删除会撕裂随机化追溯链。
         if (entity.IsLocked) throw Oops.Oh("RCT组别已锁定，不能删除");
         if (await _participantRep.IsAnyAsync(u => u.RctGroupId == id)) throw Oops.Oh("已有被试分配到该组别，不能删除");
 
@@ -123,9 +130,11 @@ public partial class ResearchAppService
     /// <returns>随机分组历史流水</returns>
     [HttpPost("rct/randomization/page"), DisplayName("心忆轻训随机分组记录分页")]
     [XyAuthorize(XyRole.Research)]
+    // 随机化流水是审计证据：查询暴露种子与分层快照，供研究者复核随机过程是否符合方案。
     public async Task<SqlSugarPagedList<XyRctRandomizationOutput>> RandomizationPage(XyPageInput input)
     {
 
+        // 与其余科研分页一致的脱敏口径：无原始数据特权的用户仅见掩码被试编号。
         var canViewRaw = await CanViewRawResearchData();
         var projectIds = await GetAuthorizedProjectIds();
 
@@ -150,6 +159,7 @@ public partial class ResearchAppService
             })
             .ToPagedListAsync(input.Page, input.PageSize);
 
+        // 输出层按特权掩码被试编号，IsMasked 标记让前端直接呈现脱敏态而非自行判断。
         if (!canViewRaw)
         {
             foreach (var item in page.Items)
@@ -170,6 +180,7 @@ public partial class ResearchAppService
     /// <returns>分组平衡分析报告</returns>
     [HttpGet("rct/balance-report"), DisplayName("心忆轻训RCT分组平衡报告")]
     [XyAuthorize(XyRole.Research)]
+    // 平衡报告是只读视图：仅统计与元数据聚合，不改动任何分配状态，可被随机化前后反复调用。
     public async Task<XyRctBalanceReportOutput> BalanceReport([FromQuery] long projectId)
     {
         await EnsureResearchProjectAccess(projectId);
@@ -190,13 +201,18 @@ public partial class ResearchAppService
     [HttpPost("rct/randomize"), DisplayName("心忆轻训执行RCT随机分组")]
     [UnitOfWork]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 分层随机化的核心写路径：区组内独立洗牌、种子确定性、比例加权槽，全程在事务内完成。
     public async Task<XyRctBalanceReportOutput> Randomize(XyRctRandomizeInput input)
     {
+        // 数据范围守卫：随机化必须限定在研究者被授权的项目内。
         await EnsureResearchProjectAccess(input.ProjectId);
+        // 锁库守卫：已锁库项目的分配结构属于冻结数据，禁止重洗。
         await EnsureProjectWritable(input.ProjectId);
 
+        // 随机种子是分配可复现性的唯一输入：归一化后强校验非空，空种子会让随机过程失去审计依据。
         input.RandomSeed = input.RandomSeed?.Trim();
         if (string.IsNullOrWhiteSpace(input.RandomSeed)) throw Oops.Oh("随机种子不能为空");
+        // 读取全量组别配置作为分配比例来源；按 Id 升序展开加权槽，保证分配顺序确定。
         var groups = await _groupRep.AsQueryable().Where(u => u.ProjectId == input.ProjectId).OrderBy(u => u.Id).ToListAsync();
 
         // 自动容错：未建分组时一键初始化临床A/B双对照盲组
@@ -208,6 +224,7 @@ public partial class ResearchAppService
             groups = await _groupRep.AsQueryable().Where(u => u.ProjectId == input.ProjectId).OrderBy(u => u.Id).ToListAsync();
         }
 
+        // 锁定与比例合法性在洗牌前校验：锁定后重随机破坏盲态，非法比例会让加权槽分配失真。
         if (groups.Any(u => u.IsLocked)) throw Oops.Oh("RCT分组已锁定，不能重新随机");
         if (groups.Any(u => u.Ratio <= 0)) throw Oops.Oh("RCT组别比例必须大于0");
 
@@ -229,6 +246,7 @@ public partial class ResearchAppService
         var buckets = XyStratify.GroupByStrata(participants, stratifyVars, (p, v) =>
             v.ToLowerInvariant() switch { "gender" => p.Gender, "agerange" => p.AgeRange, "gradename" => p.GradeName, _ => null });
 
+        // 每个分层桶用"全局种子+分层键"派生独立种子：桶间互不干扰，整体仍可复现且基线均衡。
         foreach (var bucket in buckets)
         {
             var bucketSeed = XyHash.DeterministicSeed(input.RandomSeed, bucket.Key);
@@ -237,6 +255,7 @@ public partial class ResearchAppService
 
             foreach (var item in shuffled.Select((value, index) => new { value, index }))
             {
+                // 洗牌后按下标轮流取加权槽：模运算同时满足组比例均衡与分配顺序随机。
                 var group = weightedGroups[item.index % weightedGroups.Count];
                 item.value.RctGroupId = group.Id;
 
@@ -252,14 +271,17 @@ public partial class ResearchAppService
             }
         }
 
+        // 批量回写分组归属并落随机化流水：同事务提交保证分组与证据要么同生要么同无。
         if (participants.Count > 0)
             await _participantRep.AsUpdateable(participants).UpdateColumns(u => u.RctGroupId).ExecuteCommandAsync();
         if (records.Count > 0) await _randomRep.InsertRangeAsync(records);
 
+        // 审计记录种子与洗牌规模，形成随机化动作的完整证据链，支撑日后盲态复核。
         await WriteAudit("RctRandomize", input.ProjectId, $"执行RCT随机分组：Seed={input.RandomSeed}, Count={participants.Count}");
         return await BuildBalanceReport(input.ProjectId);
     }
 
+    // Fisher-Yates 洗牌：O(n) 均匀洗牌，配合确定性随机源即可得到可复现的随机排列。
     private static List<T> FisherYatesShuffle<T>(IEnumerable<T> source, Random random)
     {
         var items = source.ToList();
@@ -278,14 +300,19 @@ public partial class ResearchAppService
     /// <param name="input">包含项目Id</param>
     [HttpPost("rct/lock"), DisplayName("心忆轻训锁定RCT分组")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 分组锁定是盲态保护的终点动作：锁定后组配置与再随机被永久禁绝，契合 GCP 规范。
     public async Task LockRct(XyIdInput input)
     {
+        // 数据范围守卫：锁定动作同样限定在授权项目内。
         await EnsureResearchProjectAccess(input.Id);
+        // 锁库守卫：数据锁库后组配置视为冻结证据，分组锁定动作亦不可在锁库后执行。
         await EnsureProjectWritable(input.Id);
 
         var groups = await _groupRep.AsQueryable().Where(u => u.ProjectId == input.Id).ToListAsync();
+        // 锁定前强制存在组别：防止"空锁定"留下没有分配依据的固化状态。
         if (groups.Count == 0) throw Oops.Oh("请先配置RCT组别");
 
+        // 整项目组别一次性固锁并审计组数：锁定状态即后续 Save/Delete/Randomize 的拒绝依据。
         foreach (var group in groups) group.IsLocked = true;
         await _groupRep.UpdateRangeAsync(groups);
 
@@ -295,6 +322,7 @@ public partial class ResearchAppService
     /// <summary>
     /// 动态整合装配该项目的双盲各组分配平衡度指标报告。
     /// </summary>
+    // 平衡报告装配：总量/已分/未分三口径与各组占比，AssignedRate 用于快速识别组间失衡。
     private async Task<XyRctBalanceReportOutput> BuildBalanceReport(long projectId)
     {
         var total = await _participantRep.AsQueryable().Where(u => u.ProjectId == projectId).CountAsync();
@@ -308,6 +336,7 @@ public partial class ResearchAppService
             .Select(u => new { u.RandomSeed, u.CreateTime })
             .FirstAsync();
 
+        // 各组占比以已分配人数为分母：未分配被试不参与占比，避免污染组间均衡读数。
         return new XyRctBalanceReportOutput
         {
             ProjectId = projectId,

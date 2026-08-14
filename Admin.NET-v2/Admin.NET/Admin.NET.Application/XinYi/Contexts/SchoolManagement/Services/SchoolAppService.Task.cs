@@ -51,11 +51,14 @@ public partial class SchoolAppService
     [HttpPost("task"), DisplayName("心忆轻训保存训练任务")]
     public async Task<long> SaveTask(XyTrainingTaskInput input)
     {
+        // 名称是任务定义的最小锚点：任务类型、参数、难度规则均由数据库配置表驱动，运行时按 JSON 配置执行
         if (string.IsNullOrWhiteSpace(input.Name)) throw Oops.Oh("任务名称不能为空");
 
+        // Id>0 走更新分支：先做存在性校验，再定向更新管理端可维护字段
         if (input.Id > 0)
         {
             var existing = await _taskRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("训练任务不存在");
+            // 参数与难度规则以 JSON 落库（ParamsJson/DifficultyRuleJson），运行时由训练引擎按配置表驱动，难度调整免发版
             existing.Name = input.Name;
             existing.TaskType = input.TaskType;
             existing.Version = input.Version;
@@ -67,6 +70,8 @@ public partial class SchoolAppService
                 .ExecuteCommandAsync();
             return input.Id;
         }
+        // Id=0 走新增分支：七类任务范式（N-back、情绪 Stroop、视空间、数字倒背、情绪日志、主动对照阅读、ABM 点探测）
+        // 共用本定义结构，差异由 TaskType 与 ParamsJson/DifficultyRuleJson 表达；插入后回写数据库主键
         var newEntity = await _taskRep.AsInsertable(new XyTrainingTask
         {
             Name = input.Name,

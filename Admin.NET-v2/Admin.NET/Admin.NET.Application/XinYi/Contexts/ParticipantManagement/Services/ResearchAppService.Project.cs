@@ -19,11 +19,13 @@ public partial class ResearchAppService
     /// <returns>项目信息分页包装实体</returns>
     [HttpPost("project/page"), DisplayName("心忆轻训研究项目分页")]
     [XyAuthorize(XyRole.Research)]
+    // 项目分页的权限语义：以成员表为授权白名单，未获授权的项目对科研用户完全不可见。
     public async Task<SqlSugarPagedList<XyProjectOutput>> ProjectPage(XyPageInput input)
     {
         var projectIds = await GetAuthorizedProjectIds();
         var status = input.Status.HasValue ? (XyReviewStatusEnum)input.Status.Value : default;
 
+        // 查询条件逐项收敛：授权范围、状态、名称/编号关键字三者叠加，未授权项目经 WhereIF 直接过滤。
         var page = await _projectRep.AsQueryable()
             .WhereIF(projectIds != null, u => projectIds.Contains(u.Id))
             .WhereIF(input.Status.HasValue, u => u.Status == status)
@@ -46,6 +48,7 @@ public partial class ResearchAppService
             .ToPagedListAsync(input.Page, input.PageSize);
 
         var pageProjectIds = page.Items.Select(item => item.Id).ToList();
+        // 受试人数走批量分组聚合而非逐行查询，避免 N+1；空页短路跳过聚合查询。
         var participantCounts = pageProjectIds.Count == 0
             ? new Dictionary<long, int>()
             : (await _participantRep.AsQueryable()
@@ -54,6 +57,7 @@ public partial class ResearchAppService
                     .Select(item => new { ProjectId = item.ProjectId, Count = SqlFunc.AggregateCount(item.Id) })
                     .ToListAsync())
                 .ToDictionary(item => item.ProjectId, item => item.Count);
+        // 成员数按同一批量聚合口径统计，与受试人数一并组装进分页输出，避免额外查询往返。
         var memberCounts = pageProjectIds.Count == 0
             ? new Dictionary<long, int>()
             : (await _projectMemberRep.AsQueryable()
@@ -80,14 +84,18 @@ public partial class ResearchAppService
     /// <returns>新增的项目Id</returns>
     [HttpPost("project"), DisplayName("心忆轻训新增研究项目")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 新增项目隐含领域规则：创建人自动成为项目 PI，保证项目自创建起即有法定科学负责人。
     public async Task<long> AddProject(AddXyProjectInput input)
     {
+        // 先标准化输入再校验周期与唯一性：脏数据在进入持久化前全部拦截。
         NormalizeProjectInput(input);
         ValidateProjectPeriod(input.StartDate, input.EndDate);
 
+        // 项目编号全库唯一性守卫：编码将进入导出、审计与随机化标识，跨项目冲突会污染证据链。
         if (await _projectRep.IsAnyAsync(u => u.ProjectCode == input.ProjectCode)) throw Oops.Oh("研究项目编号不能重复");
 
         var entity = input.Adapt<XyProject>();
+        // PI 缺省为当前操作者：确保 PI 非空——PI 是成员删除防护、审计归属与数据范围判定的锚点。
         entity.PiUserId ??= _accessGuard.UserId; // 默认为当前操作者
 
         var newEntity = await _projectRep.AsInsertable(entity).ExecuteReturnEntityAsync();
@@ -106,15 +114,19 @@ public partial class ResearchAppService
     /// <param name="input">项目编辑数据包</param>
     [HttpPut("project"), DisplayName("心忆轻训更新研究项目")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 更新前先过数据范围校验：科研管理员亦只能修改自己被授权访问的项目元数据。
     public async Task UpdateProject(UpdateXyProjectInput input)
     {
         await EnsureResearchProjectAccess(input.Id);
 
+        // 复用与新增一致的标准化与周期校验，保证两条写路径规则等价、不可绕过。
         NormalizeProjectInput(input);
         ValidateProjectPeriod(input.StartDate, input.EndDate);
 
+        // 编号唯一性排除自身：允许原编号回填提交，仅拦截与其他项目的编号冲突。
         if (await _projectRep.IsAnyAsync(u => u.ProjectCode == input.ProjectCode && u.Id != input.Id)) throw Oops.Oh("研究项目编号不能重复");
 
+        // 逐字段白名单赋值：仅核心元数据可改，状态与锁库版本等受控字段不进入更新范围。
         var entity = await _projectRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("研究项目不存在");
         entity.ProjectName = input.ProjectName;
         entity.ProjectCode = input.ProjectCode;
@@ -139,6 +151,7 @@ public partial class ResearchAppService
     /// <param name="input">包含要归档的项目Id</param>
     [HttpPost("project/archive"), DisplayName("心忆轻训归档研究项目")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 归档是幂等状态流转：已 Closed 直接返回，重复调用不产生任何副作用。
     public async Task ArchiveProject(XyIdInput input)
     {
         await EnsureResearchProjectAccess(input.Id);
@@ -146,6 +159,7 @@ public partial class ResearchAppService
         var entity = await _projectRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("研究项目不存在");
         if (entity.Status == XyReviewStatusEnum.Closed) return;
 
+        // 项目归档不受锁库拦截：锁库冻结的是原始实验数据，项目生命周期仍可正常收敛。
         entity.Status = XyReviewStatusEnum.Closed;
         await _projectRep.AsUpdateable(entity).UpdateColumns(u => u.Status).ExecuteCommandAsync();
 
@@ -159,6 +173,7 @@ public partial class ResearchAppService
     /// <returns>项目成员信息列表</returns>
     [HttpGet("project/member/list"), DisplayName("心忆轻训项目成员列表")]
     [XyAuthorize(XyRole.Research)]
+    // 成员列表同样收口于数据范围校验：只能查看自己有权访问项目的成员构成与角色分工。
     public async Task<List<XyProjectMemberOutput>> ProjectMemberList([FromQuery] long projectId)
     {
         await EnsureResearchProjectAccess(projectId);
@@ -177,6 +192,7 @@ public partial class ResearchAppService
             .ToListAsync();
 
         var userIds = members.Select(u => u.UserId).Distinct().ToList();
+        // 批量补齐用户账号与姓名，姓名在服务端输出前完成脱敏，前端拿到的已是掩码值。
         var userMap = userIds.Count == 0
             ? new Dictionary<long, (string Account, string RealName)>()
             : (await _sysUserRep.AsQueryable()
@@ -203,17 +219,21 @@ public partial class ResearchAppService
     /// <returns>保存的记录主键Id</returns>
     [HttpPost("project/member"), DisplayName("心忆轻训保存项目成员")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 成员授权的防越权要点：先过项目范围校验，再校验角色词库与用户存在性，最后区分新增/更新两分支。
     public async Task<long> SaveProjectMember(XyProjectMemberInput input)
     {
         await EnsureResearchProjectAccess(input.ProjectId);
 
+        // 角色码先归一化再入词库校验，防止首尾空白绕过受限角色比对。
         input.RoleCode = input.RoleCode.Trim();
         ValidateProjectMemberRole(input.RoleCode); // 验证角色规范
 
+        // 目标用户必须在系统内存在，且同一项目不得重复登记同一用户——授权三元组唯一。
         if (!await _sysUserRep.IsAnyAsync(u => u.Id == input.UserId)) throw Oops.Oh("项目成员用户不存在");
         if (await _projectMemberRep.IsAnyAsync(u => u.ProjectId == input.ProjectId && u.UserId == input.UserId && u.Id != input.Id))
             throw Oops.Oh("该用户已是项目成员，请直接编辑成员角色");
 
+        // 更新分支强制校验成员归属项目：防止借主键篡改把成员记录挪进无权访问的项目。
         if (input.Id > 0)
         {
             var entity = await _projectMemberRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("项目成员不存在");
@@ -225,6 +245,7 @@ public partial class ResearchAppService
             return entity.Id;
         }
 
+        // 新增分支直接建立"项目-用户-角色"授权关系，成为后续所有数据范围校验的判定依据。
         var newEntity = await _projectMemberRep.AsInsertable(new XyProjectMember
         {
             ProjectId = input.ProjectId,
@@ -243,16 +264,19 @@ public partial class ResearchAppService
     /// <param name="id">项目成员主键Id</param>
     [HttpDelete("project/member/{id:long}"), DisplayName("心忆轻训删除项目成员")]
     [XyAuthorize(XyRole.ResearchManager)]
+    // 删除成员的硬约束：先按成员记录反查项目再做范围校验，权限判定基于数据库事实而非入参。
     public async Task DeleteProjectMember(long id)
     {
 
         var entity = await _projectMemberRep.GetByIdAsync(id) ?? throw Oops.Oh("项目成员不存在");
         await EnsureResearchProjectAccess(entity.ProjectId);
 
+        // 取项目核对 PI 归属：删除前必须确认目标成员是否身兼项目 PI。
         var project = await _projectRep.GetByIdAsync(entity.ProjectId) ?? throw Oops.Oh("研究项目不存在");
         // 锁住 PI 成员删除限制
         if (project.PiUserId == entity.UserId && entity.RoleCode == "xinyi_pi") throw Oops.Oh("不能删除项目PI成员，请先调整项目PI");
 
+        // 解除授权关系并留痕：删除动作写入审计，保证成员变更全程可追溯。
         await _projectMemberRep.DeleteAsync(entity);
         await WriteAudit("ResearchProjectMemberDelete", entity.ProjectId, $"删除项目成员：UserId={entity.UserId}, Role={entity.RoleCode}");
     }
@@ -260,9 +284,11 @@ public partial class ResearchAppService
     /// <summary>
     /// 确保某位科研人员被配置进项目成员表，且角色与登记一致。
     /// </summary>
+    // 幂等成员登记：已存在则仅在角色漂移时纠正，保证项目创建/更新路径可安全重复执行。
     private async Task EnsureProjectMember(long projectId, long userId, string roleCode)
     {
         var member = await _projectMemberRep.AsQueryable().FirstAsync(u => u.ProjectId == projectId && u.UserId == userId);
+        // 首次登记直接建立授权关系；已登记成员仅当角色不一致时才更新，避免无意义写库。
         if (member == null)
         {
             await _projectMemberRep.InsertAsync(new XyProjectMember

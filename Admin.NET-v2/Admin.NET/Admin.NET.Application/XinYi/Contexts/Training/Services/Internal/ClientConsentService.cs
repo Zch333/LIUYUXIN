@@ -46,6 +46,7 @@ public sealed class ClientConsentService : ITransient
             Content = template.Content,
             IsEnabled = template.IsEnabled,
             CreateTime = template.CreateTime,
+            // 版本新鲜度提示：模板超过一年即提示复核伦理版本，避免用过期条款签署
             IsExpired = template.CreateTime < DateTime.Now.AddYears(-1),
             VersionWarning = template.CreateTime < DateTime.Now.AddYears(-1)
                 ? "当前知情同意模板已超过一年，请联系项目管理员复核伦理版本后再签署。"
@@ -59,6 +60,7 @@ public sealed class ClientConsentService : ITransient
     /// </summary>
     public async Task SignConsent(XyConsentSignInput input)
     {
+        // 显式确认门控：未勾选确认即 Fail Fast，不可进入训练流程
         if (!input.Confirmed) throw Oops.Oh("必须确认知情同意后才能进入训练流程");
 
         var participant = await _gate.RequireStudentAccess();
@@ -67,11 +69,13 @@ public sealed class ClientConsentService : ITransient
             .Where(u => u.Id == input.TemplateId && u.IsDelete == false)
             .Take(1)
             .ToListAsync();
+        // 门控：模板不存在或未启用一律拒签，避免学生在无效条款上完成签署
         if (templates.Count == 0) throw Oops.Oh("知情同意模板不存在");
         var template = templates[0];
         if (!template.IsEnabled) throw Oops.Oh("知情同意模板未启用，请联系项目管理员确认当前版本");
 
         // 生成唯一的签署数字指纹凭证
+        // 版本快照：签署时固化模板版本，形成知情同意的不可抵赖证据链
         await _consentRecordRep.InsertAsync(new XyConsentRecord
         {
             ParticipantId = participant.Id,

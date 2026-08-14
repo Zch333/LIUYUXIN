@@ -68,8 +68,10 @@ public sealed class ClientScaleService : ITransient
     public async Task<List<XyClientScaleTodoOutput>> ScaleTodo()
     {
         var participant = await _gate.RequireStudentAccess();
+        // 调度上下文组装业务日 + 训练周 + 项目时点配置，Domain 纯函数只消费值不读库
         var scheduleContext = await BuildScheduleContextAsync(participant);
 
+        // 已提交记录用于判定「阶段时点终身一次 / 周测可重复」，按量表聚合时点与最近周测日期
         var submittedRows = await _scaleResponseRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id)
             .Select(u => new { u.ScaleId, u.TimePoint, u.SubmittedTime })
@@ -97,6 +99,7 @@ public sealed class ClientScaleService : ITransient
                 .ToListAsync())
             .ToDictionary(u => u.ScaleId, u => u.Count);
 
+        // 逐量表交 XyScaleScheduler 纯函数解析待做时点，无待做时点的量表自然过滤
         return scales
             .Select(u =>
             {
@@ -127,6 +130,7 @@ public sealed class ClientScaleService : ITransient
     public async Task<XyClientScaleDetailOutput> ScaleDetail(long id)
     {
         var participant = await _gate.RequireStudentAccess();
+        // 门控：量表不存在或未启用即 Fail Fast，不向学生端下发失效题目
         var scale = await _scaleRep.AsQueryable().ClearFilter()
             .Where(u => u.Id == id && u.IsDelete == false)
             .Take(1).ToListAsync();
@@ -151,6 +155,7 @@ public sealed class ClientScaleService : ITransient
             Name = scale[0].Name,
             Code = scale[0].Code,
             Version = scale[0].Version,
+            // 非诊断化红线：作答引导语限定训练反馈与自我观察，不构成医学诊断
             Instruction = "请根据最近一段时间的真实感受作答。本测评仅用于训练反馈和自我观察，不构成医学诊断。",
             Questions = questions.Select(q => new XyClientScaleQuestionOutput
             {
@@ -176,17 +181,20 @@ public sealed class ClientScaleService : ITransient
     public async Task<long> SubmitScale(XyScaleSubmitInput input)
     {
         var participant = await _gate.RequireSignedParticipant();
+        // 入参门控：空答卷直接 Fail Fast；身份门控要求已签署知情同意（RequireSignedParticipant）
         if (input.Answers == null || input.Answers.Count == 0) throw Oops.Oh("测评答案不能为空");
 
         // 锁库保护，严禁修改已封存的实验阶段数据
         await _gate.EnsureProjectWritable(participant.ProjectId);
 
+        // 量表有效性门控：不存在或未启用一律拒收答卷
         var scaleRows = await _scaleRep.AsQueryable().ClearFilter()
             .Where(u => u.Id == input.ScaleId && u.IsDelete == false).Take(1).ToListAsync();
         if (scaleRows.Count == 0) throw Oops.Oh("量表不存在");
         var scale = scaleRows[0];
         if (!scale.IsEnabled) throw Oops.Oh("量表未启用");
 
+        // 复用调度上下文重算该量表的待做时点，作为提交合法性的权威判定
         var scheduleContext = await BuildScheduleContextAsync(participant);
         var submittedRows = await _scaleResponseRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id && u.ScaleId == input.ScaleId)
@@ -205,6 +213,7 @@ public sealed class ClientScaleService : ITransient
             lastWeekly,
             scheduleContext.TrainingWeek,
             scheduleContext.Config);
+        // 时点门控：提交时点必须与调度纯函数解析的待做时点一致，防止绕过调度规则补交
         if (!pendingTimePoint.HasValue || pendingTimePoint.Value != input.TimePoint)
             throw Oops.Oh("当前不在该测评时点，请刷新测评中心后重试");
 
@@ -221,6 +230,7 @@ public sealed class ClientScaleService : ITransient
         }
         else
         {
+            // 阶段时点（T0/T1…）终身一次：存在任何历史提交即拦截
             var alreadySubmitted = await _scaleResponseRep.IsAnyAsync(u =>
                 u.ParticipantId == participant.Id &&
                 u.ScaleId == input.ScaleId &&
@@ -228,6 +238,7 @@ public sealed class ClientScaleService : ITransient
             if (alreadySubmitted) throw Oops.Oh("该测评在当前时间点已提交，请勿重复提交");
         }
 
+        // 计分权威在后端：按题目选项重算得分，拒绝信任前端传入的任何得分
         var scoredAnswers = await RecalculateScaleAnswers(input.ScaleId, input.Answers);
 
         // 创建测评答卷主表，分值由后端按题目选项重算，拒绝信任前端传入得分。
@@ -272,6 +283,7 @@ public sealed class ClientScaleService : ITransient
     /// </summary>
     private async Task EvaluateRiskRules(XyParticipant participant, decimal totalScore, long responseId, IReadOnlyCollection<ScoredScaleAnswer> scoredAnswers)
     {
+        // 风险门控：无启用规则即静默跳过，不产生噪声预警
         var rules = await _riskRuleRep.AsQueryable().Where(u => u.IsEnabled).ToListAsync();
         if (rules.Count == 0) return;
 
@@ -279,6 +291,7 @@ public sealed class ClientScaleService : ITransient
         var maxLevel = XyRiskLevelEnum.Green;
         var triggeredRule = (XyRiskRule)null;
 
+        // 遍历规则取命中等级最高者：多规则同时命中时按最高风险等级预警
         foreach (var rule in rules)
         {
             var conditions = XyRiskRuleEngine.ParseRuleJson(rule.RuleJson);
@@ -320,6 +333,7 @@ public sealed class ClientScaleService : ITransient
             EventTime = DateTime.Now
         });
 
+        // 预警送达：站内通知 + 系统消息双通道触达班主任/导师
         await PublishRiskAlert(participant, alert);
     }
 
@@ -348,8 +362,10 @@ public sealed class ClientScaleService : ITransient
         await Task.WhenAll(t0Task, configTask);
 
         var t0Times = await t0Task;
+        // 训练周由 T0 提交日推导，与调度纯函数共享口径；无 T0 记录视为尚未开始训练
         DateOnly? trainingStart = t0Times.Count > 0 ? DateOnly.FromDateTime(t0Times[0]) : null;
         var trainingWeek = XyScaleScheduler.ComputeTrainingWeek(today, trainingStart);
+        // 时点配置 JSON 解析为强类型配置，缺省时按空配置走纯函数默认行为
         var configRows = await configTask;
         var configJson = configRows.Count > 0 ? configRows[0] : null;
         var config = XyScaleScheduleConfig.ParseFromJson(configJson);
@@ -358,6 +374,7 @@ public sealed class ClientScaleService : ITransient
 
     private static Dictionary<string, decimal> BuildQuestionScoreMap(IReadOnlyCollection<ScoredScaleAnswer> scoredAnswers)
     {
+        // 同时暴露题目 Id、题序、维度三种键，兼容风险规则 JSON 的不同引用方式
         var map = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         foreach (var answer in scoredAnswers)
         {
@@ -372,10 +389,12 @@ public sealed class ClientScaleService : ITransient
 
     private async Task<List<ScoredScaleAnswer>> RecalculateScaleAnswers(long scaleId, List<XyScaleAnswerInput> answers)
     {
+        // 防重：同一题重复作答立即 Fail Fast，杜绝双份计分
         var answerMap = answers
             .GroupBy(u => u.QuestionId)
             .ToDictionary(u => u.Key, u => u.Count() == 1 ? u.First() : throw Oops.Oh("同一道题不能重复作答"));
 
+        // 全量作答门控：答卷题数必须与量表配置题数一致，缺答一律拒收
         var questions = await _scaleQuestionRep.AsQueryable()
             .Where(u => u.ScaleId == scaleId)
             .Select(u => new { u.Id, u.SortNo, u.Dimension })
@@ -384,6 +403,7 @@ public sealed class ClientScaleService : ITransient
         if (answerMap.Count != questions.Count || questions.Any(u => !answerMap.ContainsKey(u.Id)))
             throw Oops.Oh("请完成全部测评题目后再提交");
 
+        // 选项隶属校验：选项必须真实存在且归属该题，杜绝前端伪造选项 Id
         var questionIds = questions.Select(u => u.Id).ToList();
         var options = await _scaleOptionRep.AsQueryable()
             .Where(u => questionIds.Contains(u.QuestionId))
@@ -422,6 +442,7 @@ public sealed class ClientScaleService : ITransient
 
     private async Task PublishRiskAlert(XyParticipant participant, XyRiskAlert alert)
     {
+        // 收件人收敛：仅班主任/导师，空收件人时静默跳过通知
         var xyClass = await _classRep.GetByIdAsync(participant.ClassId);
         var teacherUserIds = new[] { xyClass?.TeacherUserId, xyClass?.AdvisorUserId }
             .Where(u => u.HasValue && u.Value > 0)
@@ -430,6 +451,7 @@ public sealed class ClientScaleService : ITransient
             .ToList();
         if (teacherUserIds.Count == 0) return;
 
+        // 文案分级：红色风险用强提醒标题；被试点仅脱敏编号，不泄露实名
         var title = alert.RiskLevel >= XyRiskLevelEnum.Red ? "心忆轻训红色风险预警" : "心忆轻训风险预警";
         var content = $"被试 {XyDataMasker.MaskCode(participant.ParticipantNo)} 触发{alert.RiskLevel}预警，请及时进入教师端处理。";
 
@@ -441,6 +463,7 @@ public sealed class ClientScaleService : ITransient
             IsRead = false
         }).ToList());
 
+        // 双通道送达：站内通知落库 + 系统消息推送，保证教师在驾驶舱与消息中心均可见
         await _messageService.SendUsers(new MessageInput
         {
             UserIds = teacherUserIds,
