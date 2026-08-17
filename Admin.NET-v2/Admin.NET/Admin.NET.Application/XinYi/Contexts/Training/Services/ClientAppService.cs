@@ -13,6 +13,7 @@ namespace Admin.NET.Application;
 public partial class ClientAppService : IDynamicApiController, ITransient
 {
     private readonly ClientAccountService _accountService;
+    private readonly ClientDataRequestService _dataRequestService;
     private readonly ClientSessionService _sessionService;
     private readonly ClientConsentService _consentService;
     private readonly ClientDeviceService _deviceService;
@@ -23,12 +24,14 @@ public partial class ClientAppService : IDynamicApiController, ITransient
     /// </summary>
     public ClientAppService(
         ClientAccountService accountService,
+        ClientDataRequestService dataRequestService,
         ClientSessionService sessionService,
         ClientConsentService consentService,
         ClientDeviceService deviceService,
         ClientScaleService scaleService)
     {
         _accountService = accountService;
+        _dataRequestService = dataRequestService;
         _sessionService = sessionService;
         _consentService = consentService;
         _deviceService = deviceService;

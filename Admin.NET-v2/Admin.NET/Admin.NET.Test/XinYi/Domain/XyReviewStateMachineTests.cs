@@ -35,6 +35,7 @@ public class XyReviewStateMachineTests
     [InlineData(XyReviewStatusEnum.Pending, XyReviewStatusEnum.Processing, true)] // 审批通过即进入执行
     [InlineData(XyReviewStatusEnum.Pending, XyReviewStatusEnum.Rejected, true)]
     [InlineData(XyReviewStatusEnum.Processing, XyReviewStatusEnum.Completed, true)]
+    [InlineData(XyReviewStatusEnum.Processing, XyReviewStatusEnum.Closed, true)] // 导出死信关闭来源申请
     // 非法：重复审批/回退/重复执行副作用
     [InlineData(XyReviewStatusEnum.Processing, XyReviewStatusEnum.Processing, false)]
     [InlineData(XyReviewStatusEnum.Completed, XyReviewStatusEnum.Processing, false)] // 删除动作不得再执行一次

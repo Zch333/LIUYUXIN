@@ -1,10 +1,11 @@
 using System.ComponentModel;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Admin.NET.Application;
 
 /// <summary>
 /// ClientAppService — 账户与今日待办能力分部（HTTP 薄委托）：
-/// Me / Today / TodayPlan / GrowthSummary / MyReport / ClientRanking / SubmitDataRequest / Notification。
+/// Me / Today / TodayPlan / GrowthSummary / MyReport / ClientRanking / DataRequest / Notification。
 /// </summary>
 public partial class ClientAppService
 {
@@ -49,6 +50,18 @@ public partial class ClientAppService
     /// </summary>
     [HttpPost("data-request"), DisplayName("心忆轻训提交个人数据申请")]
     public Task<long> SubmitDataRequest(XyDataRequestInput input) => _accountService.SubmitDataRequest(input);
+
+    /// <summary>
+    /// 查询当前学生本人的个人数据申请历史、审批结果和导出文件就绪状态。
+    /// </summary>
+    [HttpGet("data-request/list"), DisplayName("心忆轻训个人数据申请列表")]
+    public Task<List<XyClientDataRequestOutput>> DataRequestList() => _dataRequestService.List();
+
+    /// <summary>
+    /// 下载当前学生本人已完成且未过期的个人数据副本。
+    /// </summary>
+    [HttpGet("data-request/download/{id:long}"), DisplayName("心忆轻训下载个人数据副本")]
+    public Task<FileResult> DownloadDataRequest(long id) => _dataRequestService.Download(id);
 
     /// <summary>
     /// 获取当前学生的消息通知列表（含未读数量）。
