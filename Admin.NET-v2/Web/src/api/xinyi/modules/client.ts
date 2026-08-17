@@ -20,7 +20,9 @@
  *   对象方法可以省略 `function` 关键字，使用简洁方法语法。
  */
 
-import { http } from './base';
+import { http, resolveApiUrl } from './base';
+import { axiosInstance } from '/@/utils/axios-utils';
+import type { XinyiClientDataRequest } from './client.types';
 import type {
 	XinyiClientConsent,
 	XinyiClientRankingRow,
@@ -33,6 +35,8 @@ import type {
 	XinyiStartSessionInput,
 	XinyiTodayOutput,
 } from '../types';
+
+export type { XinyiClientDataRequest } from './client.types';
 
 export const clientApi = {
 	/* ---- 个人信息 ---- */
@@ -109,7 +113,11 @@ export const clientApi = {
 	 * 提交个人数据请求 POST /api/xinyi/client/data-request
 	 * 对应 GDPR/个保法的数据主体权利请求（查阅/删除/导出）。
 	 */
-	submitDataRequest: (data: XinyiDataRequestInput) => http.post<void>('/api/xinyi/client/data-request', data),
+	submitDataRequest: (data: XinyiDataRequestInput) => http.post<XinyiId>('/api/xinyi/client/data-request', data),
+	/** 查询本人个人数据申请历史与处理状态 GET /api/xinyi/client/data-request/list */
+	dataRequestList: () => http.get<XinyiClientDataRequest[]>('/api/xinyi/client/data-request/list'),
+	/** 下载本人已完成且未过期的个人数据副本 */
+	downloadDataRequest: (id: XinyiId) => axiosInstance.get(resolveApiUrl(`/api/xinyi/client/data-request/download/${id}`), { responseType: 'blob' }),
 
 	/* ---- 通知 ---- */
 

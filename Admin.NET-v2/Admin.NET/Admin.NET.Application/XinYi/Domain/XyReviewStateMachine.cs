@@ -42,14 +42,15 @@ public static class XyReviewStateMachine
     /// <summary>
     /// 数据申请合法转换表。
     /// Pending→Processing/Rejected：合规审批动作（通过即进入执行）；
-    /// Processing→Completed：删除/退出动作执行完成。
-    /// 注：导出型申请通过后在 Processing 停留，其后续由生成的 ExportJob 自身状态机承载。
+    /// Processing→Completed：删除/退出动作或个人数据导出成功完成；
+    /// Processing→Closed：个人数据导出达到重试上限，流程以失败终态关闭。
     /// </summary>
     private static readonly FrozenSet<(XyReviewStatusEnum From, XyReviewStatusEnum To)> DataRequestTransitions = new (XyReviewStatusEnum, XyReviewStatusEnum)[]
     {
         (XyReviewStatusEnum.Pending, XyReviewStatusEnum.Processing),
         (XyReviewStatusEnum.Pending, XyReviewStatusEnum.Rejected),
         (XyReviewStatusEnum.Processing, XyReviewStatusEnum.Completed),
+        (XyReviewStatusEnum.Processing, XyReviewStatusEnum.Closed),
     }.ToFrozenSet();
 
     /// <summary>判定导出任务状态转换是否合法。</summary>
