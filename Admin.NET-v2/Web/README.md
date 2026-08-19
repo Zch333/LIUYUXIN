@@ -1,3 +1,7 @@
+# Web 上游模板说明
+
+> **XinYi 覆盖说明（2026-08-19）**：下文是 vue-next-admin 上游模板介绍，版本徽章和在线预览不代表本仓库。当前前端为 Vue 3.5 + Vite 8 + TypeScript 6 + Element Plus 2，Node `24.14.1`、pnpm `11.5.0`；正式发布为 **No-Go**，见 [`../../docs/CURRENT-STATUS.md`](../../docs/CURRENT-STATUS.md)。
+
 <div align="center">
 	<img src="https://i.hd-r.cn/6ce52e5724fae609444b5b48bdc4accb.png">
 	<p align="center">

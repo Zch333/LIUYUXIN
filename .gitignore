@@ -69,3 +69,8 @@ Admin.NET-v2/Admin.NET/Admin.NET.Core/Service/APIJSON/用例APIFOX.json
 
 docs/
 docs
+!docs/
+docs/*
+!docs/CURRENT-STATUS.md
+!docs/plan/
+!docs/plan/**

@@ -1,5 +1,7 @@
 # 前端 API 请求代理生成
 
+> **当前项目约束（2026-08-19）**：后端 Controller/DTO 契约变化后，优先在 `Web` 目录运行 `pnpm run build-api-ps` 重新生成；生成目录不得手工维护后遗漏再生成。生成成功不代表发布通过，当前状态见 [`../../../docs/CURRENT-STATUS.md`](../../../docs/CURRENT-STATUS.md)。下文手工 Swagger Codegen 流程仅作为上游备选参考，使用前需复核版本与差异。
+
 前端 API 请求代理，可以通过 swagger.json 生成 typescript-axios 客户端的方式生成，然后拷贝到 src/api-services 文件夹
 
 ## 手动生成

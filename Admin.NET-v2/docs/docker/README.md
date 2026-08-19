@@ -1,5 +1,7 @@
 # 启动前准备
 
+> **警告（XinYi）**：这是上游历史 Docker 说明，目标框架、镜像与端口和当前仓库存在已知不一致。按仓库执行契约，Docker 不参与当前构建、测试或发布验收，禁止照此文档启动、修复或连接共享环境；当前状态见 [`docs/CURRENT-STATUS.md`](../../../docs/CURRENT-STATUS.md)。
+
 *   安装 docker、docker-compose 环境
 *   使用 docker-compose -f docker-compose-builder.yml up  命令编译结果会直接被 docker-compose up使用  发布编译结果跟项目运行全部在linux docker环境 不再需要vs发布编译
 *   docker-compose.yml 虽然配置了mysql 跟tdengine环境默认是没启用的，需要的话自行配置数据库链接

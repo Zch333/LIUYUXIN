@@ -1,5 +1,7 @@
 # ADR-01：学生端数据隔离（业务键优先）
 
+> **验证边界（2026-08-19）**：ADR 仍为 Accepted 的设计决策，但不等同当前环境已通过隔离验收；3 个 Live HTTP 测试仍 skipped。当前状态见 [`docs/CURRENT-STATUS.md`](../../../../docs/CURRENT-STATUS.md)。
+
 | 项 | 值 |
 |---|---|
 | 状态 | Accepted |

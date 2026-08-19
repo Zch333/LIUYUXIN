@@ -10,6 +10,8 @@
 	"scripts": {
 		"dev": "vite",
 		"typecheck:xinyi": "tsc --noEmit --project tsconfig.xinyi.json",
+		"format:check:xinyi": "prettier --check \"src/api/xinyi/**/*.{ts,tsx,vue}\" \"src/views/xinyi-*/**/*.{ts,tsx,vue}\" \"src/training-engine/**/*.{ts,tsx,vue}\" \"src/components/xinyi/**/*.{ts,tsx,vue}\" \"src/composables/xinyi/**/*.{ts,tsx,vue}\" \"src/composables/useXinyiErrorBoundary.ts\" \"src/stores/xinyiTeacher.ts\" \"src/utils/xinyi-id.ts\"",
+		"audit:prod": "pnpm audit --registry https://registry.npmjs.org/ --prod --audit-level high",
 		"build": "node scripts/check-xinyi-api-keys.mjs && pnpm run typecheck:xinyi && node --max-old-space-size=8192 ./node_modules/vite/bin/vite build",
 		"lint-fix": "eslint --fix src/",
 		"format": "prettier --write .",

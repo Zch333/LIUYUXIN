@@ -1,6 +1,7 @@
 # 心忆轻训枚举字典
 
 > 本文件与 `xinyi_postgresql_schema.sql`、后端 `Admin.NET.Application/XinYi/Shared/Enums.cs` 对齐。枚举字段在 PostgreSQL 中以 `smallint` / `integer` 保存，前端只展示业务文案，不展示原始数字。
+> **校验边界（2026-08-19）**：枚举表述须在变更前对当前代码、DDL 与真实库逐项复核；本文件不证明目标环境已迁移。当前状态见 [`docs/CURRENT-STATUS.md`](../../../../docs/CURRENT-STATUS.md)。
 
 ## 账号与被试
 
@@ -50,6 +51,7 @@
 | XyTaskTypeEnum | 4 | 数字倒背 | 视觉数字倒序输入 MVP |
 | XyTaskTypeEnum | 5 | 情绪日志 | 低负荷记录 |
 | XyTaskTypeEnum | 6 | 主动对照阅读 | RCT 对照内容 |
+| XyTaskTypeEnum | 7 | ABM 点探测 | 注意偏向修正训练 |
 | XyTrainingCompletionStatusEnum | 0 | 已开始 | Session 已创建 |
 | XyTrainingCompletionStatusEnum | 1 | 已上传 | Session/Trial 已上传 |
 | XyTrainingCompletionStatusEnum | 2 | 已完成 | 已完成训练闭环 |
@@ -64,6 +66,7 @@
 | XyScaleTimePointEnum | 3 | T2 | 后测 |
 | XyScaleTimePointEnum | 4 | T3 | 随访 |
 | XyScaleTimePointEnum | 5 | Feedback | 训练体验反馈 |
+| XyScaleTimePointEnum | 6 | T0.5 | 干预第一周末 CEQ 期望可信度测量 |
 | XyRctGroupTypeEnum | 1 | 训练组 | 接收训练任务 |
 | XyRctGroupTypeEnum | 2 | 主动对照组 | 接收对照内容 |
 | XyRctGroupTypeEnum | 3 | 等待名单 | 暂不进入训练 |
@@ -98,6 +101,9 @@
 | XyExportJobStatusEnum | 3 | 处理中 | 导出任务执行中 |
 | XyExportJobStatusEnum | 4 | 已完成 | 导出完成 |
 | XyExportJobStatusEnum | 5 | 已关闭 | 终态关闭 |
+| XyExportDownloadStatusEnum | 0 | 已开始 | 服务端已建立下载追踪流，等待传输终结 |
+| XyExportDownloadStatusEnum | 1 | 已完成 | 下载流读到 EOF 并正常关闭 |
+| XyExportDownloadStatusEnum | 2 | 已中止 | 未读到 EOF 即关闭，表示断连、取消或传输中断 |
 | XyDataLockStatusEnum | 0 | 未锁定 | 原始数据可按流程修正 |
 | XyDataLockStatusEnum | 1 | 已锁定 | 原始数据不可直接修改 |
 | XyDataLockStatusEnum | 2 | 已解锁 | 必须有审批或审计 |

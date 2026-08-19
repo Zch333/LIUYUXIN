@@ -3,13 +3,15 @@
 > 前置：已完成 [pilot-seed-reseed.md](./pilot-seed-reseed.md) 验收。  
 > 前端默认 `http://localhost:8888`，后端以 Web.Entry 配置为准。  
 > 结果栏：`✅ / ❌ / 跳过` + 备注。日期：________ 测试人：________
+> 当前判定：[`docs/CURRENT-STATUS.md`](../../../../docs/CURRENT-STATUS.md) 为 **No-Go**；NuGet/npm High/Critical 清零且受控运行授权就绪前，本清单只能用于准备，不得据旧记录宣称通过。
 
 ## A. 环境冒烟
 
 | # | 步骤 | 期望 | 结果 |
 |---|---|---|---|
-| A1 | `dotnet --version` | 必须为根目录 `global.json` 锁定的 `10.0.302`；记录实际版本 | |
-| A2 | 后端启动无 Fatal | 可访问 swagger/健康接口 | |
+| A0 | NuGet/npm 生产依赖审计 | High/Critical 均为 0；当前 2026-08-19 门禁未通过，未治理前停止试点验收 | |
+| A1 | `dotnet --version` | 必须为根目录与后端子目录 `global.json` 一致锁定的 `10.0.303`；记录实际版本 | |
+| A2 | 安全配置与后端启动 | 目标库/租户/备份已签字；仓库配置空连接串、危险初始化全关；安全源注入后无 Fatal，可访问健康接口 | |
 | A3 | 前端 `pnpm run dev` | 8888 可开登录页 | |
 | A4 | 超级管理员登录 | 进入系统；可见心忆菜单树 | |
 
@@ -99,7 +101,7 @@
 | compliance | client 训练 start | 拒绝 |
 
 自动化契约：`XyHttpForbiddenContractTests`（Domain 角色域映射）。  
-真 HTTP（**2026-07-09 已对试点库跑通 33/33**）：
+真 HTTP（下列 `33/33` 仅是 **2026-07-09 历史记录**；当前 2026-08-19 快照仍有 3 个 Live skipped，必须在本次受控环境重新运行）：
 
 ```powershell
 # 前置：后端 :5005 已启动；sysconfig.sys_captcha=False 且 Redis 键 adminnet_sys_config:sys_captcha 已删
@@ -137,9 +139,13 @@ cd C:\D\WORK\NewP\LIUYUXIN\Admin.NET-v2\Admin.NET
 
 ## 通过标准（试点可运营）
 
+- **A0 供应链硬门**：NuGet/npm 生产依赖 High/Critical=0
 - **B 主路径** B1–B9、B14 全 ✅  
 - **E/F 权限** 至少 E6 + G 表抽测 6 条 ✅  
 - **无** 面向学生诊断性文案  
+- 3 个 Live HTTP 测试实际运行且通过；关键并发重放、锁库、导出审计与恢复场景有证据
+- PostgreSQL/Redis/Kafka/MinIO 的目标环境、配置版本、日志、数据核对与清理记录完整
+- 只有项目负责人依据完整证据链签字后才可提出 `Go/Conditional Go`，否则保持 **No-Go**
 - 缺陷记录：严重（阻塞） / 一般 / 体验  
 
 阻塞缺陷列表：

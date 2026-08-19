@@ -9,9 +9,7 @@ export type LosslessXinyiId = string;
 const positiveDecimalId = /^[1-9]\d*$/;
 const int64MaxValue = '9223372036854775807';
 
-const isPositiveInt64 = (value: string): boolean =>
-	positiveDecimalId.test(value) &&
-	(value.length < int64MaxValue.length || (value.length === int64MaxValue.length && value <= int64MaxValue));
+const isPositiveInt64 = (value: string): boolean => positiveDecimalId.test(value) && (value.length < int64MaxValue.length || (value.length === int64MaxValue.length && value <= int64MaxValue));
 
 /** 将后端或路由中的主键归一化为无损十进制字符串。 */
 export const requireLosslessXinyiId = (value: unknown, fieldName: string): LosslessXinyiId => {

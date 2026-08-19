@@ -2,6 +2,8 @@
 
 > 以 PC Web 为首发主端的青少年亚临床焦虑工作记忆微训练服务平台。
 
+> **当前发布状态（2026-08-19）：No-Go。** SDK `10.0.303` 与非安全本地工程门已通过；NuGet/npm High/Critical 供应链门仍阻断，真实中间件与浏览器验收未执行。唯一状态账本见 [`docs/CURRENT-STATUS.md`](docs/CURRENT-STATUS.md)。
+
 本项目针对青少年亚临床焦虑检出率高、校园轻干预工具匮乏的现状，以“微认知负荷-元认知监控-情绪调节效能”链式模型为理论核心，通过 5 分钟游戏化工作记忆微训练、心理测评、成长反馈与数据授权，构建“学术探索—技术开发—社会服务—个人成长”四位一体的科研-产品闭环。
 
 ---
@@ -81,7 +83,7 @@
 | 层 | 技术 |
 | --- | --- |
 | **前端** | Vue 3.5 + Vite 8 + TypeScript 6 + Element Plus 2 + Pinia + Vue Router + Axios + ECharts |
-| **后端** | .NET 10（SDK `10.0.302`，Target `net10.0`）+ Furion 4.9.x + SqlSugarCore 5.1.x |
+| **后端** | .NET 10（SDK `10.0.303`，Target `net10.0`）+ Furion 4.9.x + SqlSugarCore 5.1.x |
 | **数据库** | PostgreSQL（默认），SqlSugar 同时支持 MySql/SqlServer/Sqlite |
 | **缓存/消息/文件** | Redis、SignalR、Sundial 任务调度、本地/MinIO/OSS、Elasticsearch（可选） |
 
@@ -114,7 +116,7 @@ LIUYUXIN/
 ├── docs/plan/                     # 战术规范
 ├── docs/xinyi/sql/                # DDL 脚本
 ├── xinyi.sql / xinyiALL.sql       # 数据库脚本
-└── global.json                    # SDK 锁定 10.0.302
+└── global.json                    # SDK 锁定 10.0.303
 ```
 
 ---
@@ -123,7 +125,7 @@ LIUYUXIN/
 
 ### 5.1 环境准备
 
-- **.NET SDK**：`10.0.302`（由 `global.json` 强制锁定）。
+- **.NET SDK**：`10.0.303`（由根目录与后端子目录 `global.json` 一致强制锁定）。
 - **Node.js / pnpm**：Node >= 22，pnpm 11.x。
 - **数据库**：PostgreSQL（推荐），或修改 `Database.json` 使用其他数据库。
 - **缓存**：Redis。
@@ -133,7 +135,7 @@ LIUYUXIN/
 ### 5.2 后端构建与运行
 
 ```powershell
-# 校验 SDK 版本（必须为 10.0.302）
+# 校验 SDK 版本（必须为 10.0.303）
 & 'C:\Program Files\dotnet\dotnet.exe' --version
 
 # 全量构建
@@ -200,24 +202,24 @@ pnpm run build     # 生产构建
 
 ## 7. 当前状态与路线图
 
-### 7.1 已落地（V1.0 试点能力）
+### 7.1 已落地代码能力（不等同运行验收）
 
-- 7 个 DDD 限界上下文、40 张 `xy_` 业务表、40 个实体、19 个枚举、DTO/服务拆分。
-- 52 个前端页面、31 个训练引擎文件、7 个 Pinia store。
-- 103 个后端端点、12 个角色、AOP 权限守卫。
+- 7 个 DDD 限界上下文、41 张 `xy_` 业务表、41 个活动实体、20 个枚举、DTO/服务拆分。
+- 58 个 XinYi Vue 页面、42 个训练引擎文件、7 个 Pinia store。
+- 7 个 AppService、144 个 HTTP 方法特性、12 个角色、AOP 权限守卫；唯一 OpenAPI 路由数仍须以每次生成结果校验。
 - 训练引擎高级质控、Trial 有效性判定、HMAC 防篡改、星尘衰减、情绪风险词、锁库守卫、自适应引擎后端下发、数据导出审批与审计。
 - `Admin.NET.Test/XinYi/Domain/` 函数式核心单测覆盖状态机、门控、Trial、风险、哈希、锁库、星尘、分层、访问策略等。
 
-### 7.2 V1.1 正式运营版差距（按优先级）
+### 7.2 V1.1 正式运营版当前剩余门（按顺序）
 
-| 差距项 | 说明 | 优先级 |
+| 门禁 | 当前事实 | 退出条件 |
 | --- | --- | --- |
-| G1 | 训练引擎高级质控：视角校准、Web Audio 精确播放、AES-GCM+HMAC 防篡改、对象池 | P1 |
-| G2 | HRV 选配子研究模块（WEB 手工填入优先） | P1 |
-| G3 | 自适应引擎后端接线：`session/start` 下发难度推荐 | P1 |
-| G4 | 端到端权限隔离 + 锁库写保护自动化回归测试 | P1 |
-| G6 | 主动对照组阅读任务全栈 | 含对照组试点时升 P0 |
-| G7/G8/G9 | 导出清理、量表时点调度、前端 API 类型化 | P2 |
+| G0 供应链 | NuGet：`SSH.NET 2025.1.0` High；npm production：2 Critical / 21 High | High/Critical=0，且全门禁回归通过 |
+| G1 运行预检 | 共享 PostgreSQL/Redis/Kafka/MinIO 未连接 | 隔离租户、备份、安全配置、初始化全关和停止阈值签字 |
+| G2 Live API | 3 个 HTTP 角色隔离测试 skipped | 当前受控环境实际运行且 0 failed/0 skipped |
+| G3 浏览器闭环 | 学生/教师/科研/合规/运营/管理矩阵未在当前快照执行 | 主路径、401/403、非诊断化和下载证据齐全 |
+| G4 一致性/恢复 | 并发重放、锁库、导出、故障和恢复未执行 | 数据/审计不变量及恢复演练全部通过 |
+| G5 发布运营 | 当前没有完整 L6 证据包 | 发布、回滚、监控、告警、责任人与签字齐全 |
 
 ### 7.3 明确暂缓
 
@@ -229,8 +231,10 @@ C 端注册/自助绑定、微信小程序/H5/App、在线支付、商城兑换�
 
 | 项 | 命令/方法 | 验收要求 |
 | --- | --- | --- |
-| 后端构建 | `dotnet build Admin.NET-v2\Admin.NET\Admin.NET.sln -f net10.0` | SDK 必须为 `10.0.302`，0 error |
-| 前端构建 | `pnpm run build` | 0 error，生产包可用 |
+| 后端构建 | `dotnet build Admin.NET-v2\Admin.NET\Admin.NET.sln -f net10.0` | SDK 必须为 `10.0.303`，0 error |
+| 前端构建 | `pnpm run build` | 0 error并生成产物；不替代浏览器、CSP、部署与供应链验收 |
+| XinYi 前端静态门禁 | `pnpm run typecheck:xinyi`、`pnpm run format:check:xinyi`、专项 ESLint | 全部 0 error，格式检查只覆盖一方维护的 XinYi 代码 |
+| 生产依赖审计 | `pnpm run audit:prod`；后端构建将 `NU1903/NU1904` 视为 error | High/Critical 必须为 0 |
 | 函数式核心单测 | `dotnet test Admin.NET-v2\Admin.NET\Admin.NET.Test\Admin.NET.Test.csproj -f net10.0` | 覆盖 Domain 纯函数 |
 | 非诊断化扫描 | `Select-String` 扫描 `xinyi-*` 下禁用诊断词 | 0 命中 |
 | 人工测试 | 3.8.3 学生端全闭环用例（登录 → 知情同意 → 设备检测 → 基线 → 训练 → 报告） | 通过 |
@@ -239,6 +243,7 @@ C 端注册/自助绑定、微信小程序/H5/App、在线支付、商城兑换�
 
 ## 9. 相关文档
 
+- [docs/CURRENT-STATUS.md](docs/CURRENT-STATUS.md) — 当前构建、测试、安全阻断与未覆盖项的唯一状态账本
 - [BLUE.MD](./BLUE.MD) — 战略蓝图（Single Source of Truth）
 - [xinyi_implementation_plan.md](./xinyi_implementation_plan.md) — 技术计划与落地指南
 - [principle,design＆bluePrint.md](./principle,design%EF%BC%86bluePrint.md) — 项目申报书：原则、设计、蓝图

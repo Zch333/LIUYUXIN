@@ -1,12 +1,5 @@
 <template>
-	<el-input
-		v-bind="$attrs"
-		:model-value="displayValue"
-		inputmode="numeric"
-		autocomplete="off"
-		@input="onInput"
-		@change="onChange"
-	/>
+	<el-input v-bind="$attrs" :model-value="displayValue" inputmode="numeric" autocomplete="off" @input="onInput" @change="onChange" />
 </template>
 
 <script lang="ts" setup>

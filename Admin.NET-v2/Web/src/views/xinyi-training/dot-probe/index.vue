@@ -4,12 +4,7 @@
 			v-if="stage === 'intro'"
 			title="点探测规则"
 			intro="屏幕左右会同时出现两个词，随后一个圆点探针会出现在某一侧。请尽快判断探针在左还是在右。"
-			:steps="[
-				'点击开始后进入全屏倒计时。',
-				'先看注视点，再出现词对，随后出现圆点。',
-				'探针在左侧按 F，右侧按 J。',
-				`完成 ${taskConfig.totalTrials} 个 Trial 后返回结果页。`,
-			]"
+			:steps="['点击开始后进入全屏倒计时。', '先看注视点，再出现词对，随后出现圆点。', '探针在左侧按 F，右侧按 J。', `完成 ${taskConfig.totalTrials} 个 Trial 后返回结果页。`]"
 			:keys="[
 				{ key: 'F', label: '探针在左侧' },
 				{ key: 'J', label: '探针在右侧' },
@@ -32,13 +27,7 @@
 			</div>
 			<ResponseHint>F = 左，J = 右</ResponseHint>
 		</div>
-		<FeedbackPanel
-			v-else
-			:total="summary.totalTrialsCount"
-			:correct="summary.correctTrialsCount"
-			:average-reaction-time="summary.averageReactionTime"
-			@done="router.push('/xinyi/client/today')"
-		/>
+		<FeedbackPanel v-else :total="summary.totalTrialsCount" :correct="summary.correctTrialsCount" :average-reaction-time="summary.averageReactionTime" @done="router.push('/xinyi/client/today')" />
 	</TrainingShell>
 </template>
 
@@ -60,14 +49,7 @@ import { runKeyTrial } from '/@/training-engine/core/trial-runner';
 import { summarizeTrials } from '/@/training-engine/core/scoring';
 import { enterFullscreen, exitFullscreen } from '/@/training-engine/runtime/fullscreen';
 import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import {
-	finishTrainingSession,
-	parseTaskParams,
-	readNumberParam,
-	startTrainingSession,
-	trainingSeed,
-	type TrainingSessionContext,
-} from '/@/training-engine/runtime/session';
+import { finishTrainingSession, parseTaskParams, readNumberParam, startTrainingSession, trainingSeed, type TrainingSessionContext } from '/@/training-engine/runtime/session';
 
 const router = useRouter();
 const route = useRoute();

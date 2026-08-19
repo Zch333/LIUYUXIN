@@ -45,7 +45,10 @@ export const useXinyiTeacher = defineStore('xinyiTeacher', {
 			// 若未选中班级且有可用选项，默认选中第一个
 			if (!this.selectedClassId && this.classOptions.length > 0) this.selectedClassId = this.classOptions[0].classId;
 			// 从班级选项中提取不重复的学校 ID 和全部班级 ID，更新数据范围
-			this.setScope([...new Set(this.classOptions.map((item) => item.schoolId))], this.classOptions.map((item) => item.classId));
+			this.setScope(
+				[...new Set(this.classOptions.map((item) => item.schoolId))],
+				this.classOptions.map((item) => item.classId)
+			);
 		},
 	},
 });

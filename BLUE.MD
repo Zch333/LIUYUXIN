@@ -2,9 +2,9 @@
 
 ## 0. 项目基本信息
 
-版本：v2.3（SDD 规范基线·学术深化落地版）
+版本：v2.6（正式运营供应链门与全量文档一致性版）
 状态：Active——本蓝图是全项目的**核心事实来源（Single Source of Truth）**
-最后更新：2026-08-05
+最后更新：2026-08-19
 
 > 本蓝图遵循《principle,design＆bluePrint.md》中的设计规范，将项目申报书中的“学术—技术—商业—育人”四位一体目标映射到 PC Web 平台的技术实现与阶段规划中。
 
@@ -12,10 +12,15 @@
 
 | 版本 | 日期 | 变更摘要 |
 | --- | --- | --- |
+| v2.6 | 2026-08-19 | **当前证据与发布门收口**：新增 `docs/CURRENT-STATUS.md` 作为可变工程证据账本；所有规范、计划、历史评审、运维、SQL 与上游框架文档按“规范事实 / 当前证据 / 历史快照 / 参考资料”分类。正式发布新增供应链硬门：NuGet `NU1903/NU1904` 与 npm 生产依赖 Critical/High 必须为 0；当前 `SSH.NET 2025.1.0` High 及前端 2 Critical/21 High 使发布保持 No-Go。数据模型文档同步为 41 张 DDL 表/41 个活动实体，20 个枚举/96 个数值对；历史 SDK、测试数字和“漏洞已清零”结论不得复用。 |
+| v2.5 | 2026-08-19 | **可复现 SDK 基线收口**：经用户明确授权，将后端唯一构建、测试和 CI 验收基线由 .NET SDK `10.0.302` 调整为已安装的 `10.0.303`；仓库根目录与后端子目录 `global.json` 均以 `rollForward=disable` 精确锁定同一版本，禁止目录层级产生 SDK 漂移。此次调整不改变 `net10.0` 目标框架、业务规则、API、权限、数据结构或部署 Go/No-Go 门。 |
+| v2.4 | 2026-08-10 | **正式运营安全与 SDD 事实链收口**：恢复 `docs/plan/00~18` 战术规范；仓库配置禁止保存真实数据库/Redis/MinIO 等凭据，连接串由环境变量或密钥管理注入；建库、建表、增量结构和种子初始化默认全部关闭，代码层要求 `AllowDangerousInitialization=true` 才可在已审批隔离环境临时执行；共享环境连接、写入、压测、故障注入和恢复演练分别授权；静态/构建结果不得替代 Live 权限、数据库、浏览器和恢复证据。 |
 | v2.3 | 2026-08-05 | **导出安全与审计语义收口（依据代码审阅报告 P0-2 / P1-2 / P1-3 / P1-5）**：新增 `23.4`——① 下载审计终态语义（`Started/Completed/Aborted`，服务端下载追踪流回写，客户端不可伪造）；② 查询串 JWT 仅放行 SignalR Hub 路径（`/hubs/*`），普通 API 必须 Authorization 头；iframe 外链禁止携带令牌；③ SAR 个人数据目录完整性（Trial/ScaleAnswer/HRV/知情同意链）；④ 导出可下载状态由服务端权威裁决（`canDownload`），前端禁止拼凑判定；⑤ `xy_export_download_log` 扩充 `status/completed_time/transferred_bytes` 三列（附迁移 SQL）。 |
 | v2.2 | 2026-07-07 | **学术深化落地版（依据 `docs/profession-2.md` + `docs/profession-3.md` 补齐“机制假设—干预成分—测量工具—RCT 控制—数字化行为设计—风险预警”证据闭环）**：① `10B` 学术补丁 A-L 由“提纲式”深化为**可执行规范**——每条统一给出 `机制假设 / 限界上下文落点 / 复用表或纯函数 / 非诊断化红线 / 优先级 / 表述红线`，并新增 `10B.8` **学术补丁 → 技术计划落地映射表**（SDD 可追溯性收口），显式区分“V1.1 落代码”与“规范冻结·YAGNI 不提前实现”。② 明确 4 项 P0/P1 补丁落到 V1.1 代码（因复用既有量表引擎/风险模型/前端运行时，边际成本低）：补丁 A 元认知重构话术 + MCQ-C 精简量表、补丁 E ABM 点探测（`taskType=7`）、补丁 F **AR(1) 情绪惯性**（纯函数 `Domain/XyAffectiveDynamics.cs`）、补丁 G CEQ 期望等效（`T0_5` 时点 + 量表种子）；对应**完整可运行代码**见 `xinyi_implementation_plan.md` 新增 `3.6A.6`。③ **代码事实漂移修正**：`xinyi_implementation_plan.md` 校正 `3.6B` 门面示例（`XyConsentGating.IsConsentPassed`、真实仓储字段 `_pointLedgerRep`/`_pointRuleRep`）与 `3.6A.4`（`XyEmotionSafetyValve.ShouldInsertBreak` 真实签名），保证内嵌代码与 `Domain/` 事实一致、可编译。④ 强化全项目**表述红线**（防 WMT 神化）与非诊断化红线，统一采用假设句式。 |
 | v2.1 | 2026-07-06 | ① **HRV 接入范式反转**：`10A` 由“Web Bluetooth 设备直连优先”改为 **“WEB 手工填入优先”**（研究员/被试直接录入 RR 序列或已算好的时域指标），设备直连降级为远期实验通道（P3）；理由：当前无法实现设备直连，需最小化接入复杂度。② 新增 `10B` **学术深化路线**：依据 `docs/profession-2.md` + `docs/profession-3.md`，覆盖 S-REF/MCT 元认知（P0）、WMT 远迁移争议与 sham 主动对照（P0）、心理测量学信效度/测量不变性（P0）、非诊断化风险分层与 stepped care 转介（P0）、ABM 注意偏向修正（P1）、EMA/JITAI/AR(1) 时序风险（P1）、CEQ 期望等效（P1）、SDT 内驱防御（P1）、发展阶段分层（P1）、CONSORT-EHEALTH/TIDieR 报告（P1）、实施科学 RE-AIM/CFIR/COM-B（P2）；按优先级分期冻结，遵循 YAGNI 不提前实现。③ `xinyi_implementation_plan.md` 新增 `3.6A` 全部重难点**完整可运行代码**（G1 高级质控 / 星尘衰减 / G2 HRV 手工 / G3 自适应接线 / G4 回归）。④ 新增 `5.4.1` **单文件职责与体量红线**（DRY + SOLID 治理规则）：AppService 单文件 ≤ 600 行软阈值、> 1000 行必须以 `partial class` 按能力拆分（保持类名/路由/端点/DI 不变）；代码事实扫描确认 `ResearchAppService`(1282 行)/`ClientAppService`(1202 行) 越红线，`xinyi_implementation_plan.md` 对应新增 `3.6B` 分层重构方案与实码；DTO/Entity 现状已“一文件一类型”达标，本轮不改造。 |
 | v2.0 | 2026-07-02 | 建立 SDD 规范基线：DDD 限界上下文拆分、纯函数核心、10.7 高级质控、10A HRV 选配模块、27A 差距清单。 |
+
+> **当前发布状态**：`No-Go`。本蓝图定义目标与不变量；最近一次构建、测试、依赖审计和未覆盖项统一见 [`docs/CURRENT-STATUS.md`](docs/CURRENT-STATUS.md)，任何历史 review 或验收纪要不得覆盖该状态页。
 
 **架构约束**：沿着 Admin.NET 已有的 Furion + ASP.NET Core DI + Filter/Middleware/Attribute 体系使用 IoC 与 AOP；IoC 管依赖，AOP 管横切，业务规则必须显式可读。
 
@@ -268,7 +273,7 @@ RBAC 角色准入通过 AOP 特性 `[XyAuthorize(XyRole.Xxx)]`（`IAsyncAuthoriz
 数据范围/ABAC 校验（班级、项目、锁库）保留在业务方法中显式可读（`EnsureTeacherClassAccess`/`EnsureResearchProjectAccess`/`EnsureProjectWritable`）。
 
 后端构建约束：
-必须使用 `C:\Program Files\dotnet\dotnet.exe`，并由仓库根目录 `global.json` 强制锁定 .NET SDK `10.0.302`。所有后端构建、运行、测试命令必须显式指定 `net10.0`，不得改用 SDK `8.0.423`、`6.0.428` 或其他版本作为验收依据。
+必须使用 `C:\Program Files\dotnet\dotnet.exe`，并由仓库根目录与后端子目录 `global.json` 一致强制锁定 .NET SDK `10.0.303`。所有后端构建、运行、测试命令必须显式指定 `net10.0`，不得改用 SDK `10.0.302`、`8.0.423`、`6.0.428` 或其他版本作为当前验收依据。
 
 数据库：
 默认 PostgreSQL
@@ -295,33 +300,29 @@ Nginx + 前端静态资源 + 后端 API + 数据库 + Redis + 文件服务
 }
 ```
 
-真正的运行配置需要放在**与 DLL 同级的 `Configuration/` 目录**下，Furion 启动时会自动合并该目录下所有 `.json` 文件。仓库中参考的运行配置位于：
+真正的运行配置需要放在**与 DLL 同级的 `Configuration/` 目录**下，Furion 启动时会自动合并该目录下所有 `.json` 文件。当前仓库源配置位于：
 
 ```text
-Admin.NET-v2/docker/app/Configuration/
-├── App.json        # 端口、CORS、SnowId、密码加密等
-├── Database.json   # 数据库类型与连接字符串
-├── Cache.json      # Redis/内存缓存、SignalR Redis 后端
-├── EventBus.json   # 事件总线（Memory/Redis/RabbitMQ/Kafka）
-├── Logging.json    # 日志、审计
-├── OAuth.json      # 第三方登录
-└── Upload.json     # 本地上传 / OSS / MinIO
+Admin.NET-v2/Admin.NET/
+├── Admin.NET.Web.Entry/Configuration/  # Web 宿主配置
+└── Admin.NET.Application/Configuration/ # 应用层随附配置
 ```
 
 #### 修改数据库地址
 
-编辑 `docker/app/Configuration/Database.json`：
+编辑部署环境同级 `Configuration/Database.json`，连接串必须由环境变量 `DbConnection__ConnectionConfigs__0__ConnectionString` 或受控密钥配置覆盖：
 
 ```json
 {
   "DbConnection": {
+    "AllowDangerousInitialization": false,
     "ConnectionConfigs": [
       {
-        "DbType": "MySql", // 或 PostgreSQL、SqlServer、Sqlite
-        "ConnectionString": "Server=localhost;Port=3306;Database=admin;Uid=root;Pwd=root;",
-        "DbSettings": { "EnableInitDb": true, "EnableDiffLog": false, "EnableUnderLine": false },
-        "TableSettings": { "EnableInitTable": true, "EnableIncreTable": false },
-        "SeedSettings": { "EnableInitSeed": true, "EnableIncreSeed": false }
+        "DbType": "PostgreSQL",
+        "ConnectionString": "",
+        "DbSettings": { "EnableInitDb": false, "EnableInitView": false, "EnableDiffLog": false, "EnableUnderLine": false },
+        "TableSettings": { "EnableInitTable": false, "EnableIncreTable": false },
+        "SeedSettings": { "EnableInitSeed": false, "EnableIncreSeed": false }
       }
     ]
   }
@@ -329,30 +330,30 @@ Admin.NET-v2/docker/app/Configuration/
 ```
 
 - 心忆轻训 DDL 默认基于 PostgreSQL（见 `docs/xinyi/sql/xinyi_postgresql_schema.sql`），运行前需确认目标数据库类型与连接字符串一致。
-- `EnableInitTable=true` 时 SqlSugar 会自动建表，生产环境建议关闭，改用手动执行 DDL。
+- 正式运营和共享测试环境必须保持所有初始化项为 `false`。结构或种子变更只通过已审批迁移执行；只有隔离环境具备恢复点时，才可临时同时打开具体初始化项和 `AllowDangerousInitialization`，结束后立即关闭。
 
 #### 修改 Redis/缓存/事件总线地址
 
-编辑 `docker/app/Configuration/Cache.json`：
+编辑部署产物同级 `Configuration/Cache.json`；仓库文件只保留空模板，实际值由安全配置源覆盖：
 
 ```json
 {
   "Cache": {
     "CacheType": "Redis",
     "Redis": {
-      "Configuration": "server=localhost;password=123456;db=5;"
+      "Configuration": ""
     }
   },
   "Cluster": {
     "Enabled": true,
     "SignalR": {
-      "RedisConfiguration": "localhost:6379,ssl=false,password=123456,defaultDatabase=5"
+      "RedisConfiguration": ""
     }
   }
 }
 ```
 
-编辑 `docker/app/Configuration/EventBus.json` 可切换为 RabbitMQ/Kafka 并配置地址。
+编辑部署产物同级 `Configuration/EventBus.json` 可切换为 RabbitMQ/Kafka；地址与凭据必须由安全配置源注入。
 
 #### 前端接口地址
 
@@ -366,22 +367,16 @@ VITE_API_URL = http://localhost:5005
 
 #### 本地运行 vs 实际服务器
 
-> 🚨 **当前环境状态：测试服务器已提供**
+> 🚨 **当前环境状态：本轮未验证共享运行环境**
 >
-> 本地测试环境（`Admin.NET.Web.Entry/Configuration/`）已配置，不使用 Docker，直接连接远程测试服务器：
-> - PostgreSQL：`10.11.186.154:5432`（账号 `postgres` / `postgres`）
-> - Redis：`10.11.186.154:6379`（密码 `haiwei@123`）
-> - Kafka：`10.11.186.152:9092`
-> - MinIO：`10.11.186.152:9000`（账号 `miniodamin` / `haiwei@123`）
+> 共享测试服务器的地址与凭据由环境所有者通过安全渠道提供，不写入仓库、蓝图、日志或验证产物。仓库只保留空连接模板。
 >
 > 如需本地跑通：
-> 1. 确认 `Admin.NET.Web.Entry/Configuration/` 已复制到入口项目目录（已完成）。
-> 2. 使用 `dotnet run -f net10.0` 启动后端，默认监听 `http://localhost:5005`。
-> 3. 前端 `pnpm run dev` 默认指向 `http://localhost:5005`，需确保后端已启动并实际连接 PostgreSQL 和 Redis。
+> 1. 取得环境所有者、测试租户、时间窗口、数据上限、停止阈值与恢复点的明确授权。
+> 2. 通过安全配置源注入数据库、Redis、Kafka、MinIO 参数，确认 schema/seed 初始化全部关闭。
+> 3. 使用 `dotnet run --framework net10.0` 启动后端；先完成健康检查和只读连通性，再按授权执行造数或 E2E。
 >
-> 如需切换到自己搭建的环境：
-> 1. 使用 `docker/docker-compose.yml` 拉起 MySQL/Redis/MinIO/Nginx（后端镜像需先本地构建，注意 Docker 中镜像版本与当前 `net10.0` 目标框架不一致）。
-> 2. 或手动安装 PostgreSQL/MySQL + Redis，然后修改 `Database.json`、`Cache.json`、`Upload.json` 中的连接字符串。
+> 当前 Docker 文件存在目标框架、挂载和端口历史不一致，正式验收忽略 Docker，禁止把 Docker 结果作为本项目发布证据。
 >
 > 请勿将默认密码用于生产。
 
@@ -961,9 +956,9 @@ HRV 指标不得向学生输出任何“自主神经失调/交感张力异常/�
 
 ## 10B. 学术深化路线（规范冻结 · 分期落地）
 
-> 依据 `docs/profession-2.md` 与 `docs/profession-3.md` 提出的学术补丁，将平台从“工程优秀”推向“科研成色对标国际数字疗法（DTx）与可发表 RCT”。核心方法论一句话：**用 S-REF/MCT 解释焦虑为何被维持；用 WMT+ABM 定义干预靶点；用 EMA/JITAI 捕捉真实波动；用 CEQ/主动 sham 对照排除期望效应；用心理测量学证明量表可靠；用 SDT 防止游戏化反噬；用 CONSORT-EHEALTH/TIDieR 保证可发表。**
+> 本节最初依据 `docs/profession-2.md` 与 `docs/profession-3.md` 提出的学术补丁形成；两份源文件当前不在工作区，现行要求只以本节已冻结条目为准。核心方法论一句话：**用 S-REF/MCT 解释焦虑为何被维持；用 WMT+ABM 定义干预靶点；用 EMA/JITAI 捕捉真实波动；用 CEQ/主动 sham 对照排除期望效应；用心理测量学证明量表可靠；用 SDT 防止游戏化反噬；用 CONSORT-EHEALTH/TIDieR 保证可发表。**
 >
-> 为遵循 **YAGNI**，本节仅**冻结规范与落点**（限界上下文归属、数据落点、优先级、验收口径），**不在 V1.1 提前实现**；待对应研究需求触发后，按 SDD 流程从规范→计划→实现逐项落地。
+> 为遵循 **YAGNI**，只有 `10B.8` 明确标记为 V1.1 落代码的条目可以进入当前实现；其余内容仅冻结限界上下文、数据落点、优先级与验收口径，待研究需求触发后再按 SDD 流程逐项落地。
 >
 > **表述红线（防 WMT 神化）**：全项目对外表述统一采用假设句式——“短时高频自适应工作记忆训练，**可能通过**提升注意控制与元认知监控，改善亚临床焦虑学生在学业压力下的认知负荷管理能力；其情绪获益**需经 RCT、主动等效对照、期望效应控制与多时点追踪进一步验证**。”严禁“训练大脑就能治焦虑”的过强因果结论。
 
@@ -1729,7 +1724,7 @@ xy_export_download_log       # 导出下载留痕（V1.0 扩充）
 xy_data_request
 xy_data_lock
 xy_audit_event
-xy_hrv_record                # HRV 生理记录（V1.1 建设中，见 10A）
+xy_hrv_record                # HRV 生理记录（代码/DDL 已落地，真实库与浏览器未验收，见 10A）
 ```
 
 > **导出用途隔离与受控下载加固（V1.1 安全修复，审阅报告 review-2）**
@@ -2220,15 +2215,16 @@ UPDATE xy_export_download_log SET status = 2 WHERE completed_time IS NULL;
 
 | # | 差距项 | 规范出处 | 优先级 |
 | --- | --- | --- | --- |
-| G1 | 训练引擎高级质控：视角校准 / Web Audio 精确播放 / AES-GCM+HMAC 防篡改上报 / 对象池 Zero-Allocation | 10.7 | P1 |
-| G2 | HRV 选配子研究模块（**WEB 手工填入优先**：RR 序列/指标录入 + 纯函数指标复算 + `xy_hrv_record` + 审批导出；设备直连降级为 P3 远期） | 10A | P1 |
-| G3 | 自适应引擎后端接线：`XyNBackAdaptive`/`XyEmotionSafetyValve` 已存在于 Domain，但 Session 生命周期未消费；训练难度推荐必须由后端在 `session/start` 下发 | 11.1 | P1 |
-| G4 | 端到端权限隔离 + 锁库写保护自动化回归测试（越权 403、锁库拒写、Demo 只见脱敏） | 22 / 17.5 | P1 |
+| G0 | 正式发布门：SDK/构建/测试可复现，NuGet 与 npm 生产依赖 Critical/High 为 0，Live 权限、真实数据库/中间件、浏览器、并发、恢复和容量证据齐全 | 5.3 / 23 / 26 / XY-17 / XY-18 | P0 |
+| G1 | 训练引擎高级质控：代码与静态门已落地；目标浏览器的视角校准、Web Audio、HMAC、对象池、弱网和多标签页证据仍须闭环 | 10.7 | ◐ 运行验收 P1 |
+| G2 | HRV 选配子研究模块：WEB 手工录入、纯函数、`xy_hrv_record` 与页面代码已落地；真实库迁移、附加同意、锁库和浏览器尚未验收 | 10A | ◐ 运行验收 P1 |
+| G3 | 自适应引擎已由后端 `session/start` 下发；跨语言固定向量、真实 Session 与重放证据仍须验证，不以代码存在替代运行验收 | 11.1 | ◐ 运行验收 P1 |
+| G4 | 权限/锁库静态与单测已有证据；3 个 Live HTTP 仍 skipped，Demo 脱敏和锁库拒写需真实环境复验 | 22 / 17.5 | ◐ 发布前必验 |
 | G5 | ~~消息中心页面~~ **复核后已落地**：`message-center/index.vue` + `client/notification/list|read|read-all` 端点 + 菜单种子；学生端专用匿名榜 `client/ranking` 同步落地 | 7.1 | ✅ |
-| G6 | 主动对照组阅读任务全栈（taskType=6：阅读页 + 停留计时 + 已读打卡） | 17.4 | 含对照组试点时升 P0 |
-| G7 | 导出合规链收尾：CSV 水印行 + 过期文件物理清理 Sundial 任务 | 25 | P2 |
-| G8 | 每周/阶段量表按训练计划时点调度（替代固定顺序候选） | 12.1 | P2 |
-| G9 | 前端 API 类型化（`types.ts` 强类型替代 `Record<string, any>`） | 21 | P2 |
+| G6 | 主动对照组阅读 taskType=6 前后端代码已落地；停留计时、已读打卡、计划补种和真实浏览器仍待验收 | 17.4 | ◐ 含对照组试点时必验 |
+| G7 | CSV 水印与过期清理 Worker 代码已落地；对象存储、下载中断、清理与审计终态未在真实环境验证 | 25 | ◐ 运行验收 P1 |
+| G8 | 周/阶段量表调度代码已落地；项目 JSON、时区、跨周与真实计划节奏仍待运行验证 | 12.1 | ◐ 运行验收 P1 |
+| G9 | XinYi 作用域显式 `any` 已清零且 TypeScript 门通过；OpenAPI 生成、138 API 键与 144 HTTP 特性的持续契约对账仍需保持 | 21 | ◐ 持续工程门 |
 
 ---
 
@@ -2310,4 +2306,4 @@ UPDATE xy_export_download_log SET status = 2 WHERE completed_time IS NULL;
 
 > 首期目标不是做“后台系统”，而是做“完整 PC Web 训练平台”；学生不用注册、不用绑定，后台分配账号，学生登录后即可按研究流程完成知情同意、设备检测、训练、测评、成长反馈和数据管理。
 
-SDD 收口：本蓝图 v2.2 已与 V1.0 代码事实对齐（AOP 权限、星尘衰减、情绪风险词、锁库写保护、分层随机、导出 Worker、函数核心单测均标注【已落地】），冻结 V1.1 正式运营版差距规范（27A：高级质控、**HRV 手工填入优先**、自适应接线、自动化回归、消息中心等），并将 `10B` 学术深化路线由“提纲”升级为**可执行规范 + 落地映射**（`10B.8`）：其中 4 项 P0/P1 补丁（A 元认知重构话术/MCQ-C、E ABM 点探测、F AR(1) 情绪惯性、G CEQ）落 V1.1 代码，其余按优先级规范冻结、YAGNI 不提前实现。V1.1 全部重难点的完整可运行代码见 `xinyi_implementation_plan.md` 第 `3.6A`（G1~G4 + 星尘/HRV）与 `3.6A.6`（学术补丁）节；分层重构见 `3.6B`。**表述红线（防 WMT 神化）与非诊断化红线为全项目硬约束**。后续一切实现以本蓝图为准生成；实现与蓝图冲突时，先修蓝图或证伪蓝图，再改代码（“调试即修复生成了错误代码的规范或计划”）。
+SDD 收口：本蓝图 v2.6 是当前战略规范，冻结 V1.1 正式运营版能力与发布门；可变工程事实统一记录在 `docs/CURRENT-STATUS.md`。代码中的【已落地】只表示实现可定位，不等于运行验收或正式发布。**表述红线（防 WMT 神化）、非诊断化红线、供应链 Critical/High 为 0、运行证据完整均为正式运营硬约束**。后续一切实现以本蓝图为准生成；实现与蓝图冲突时，先修蓝图或证伪蓝图，再改代码（“调试即修复生成了错误代码的规范或计划”）。

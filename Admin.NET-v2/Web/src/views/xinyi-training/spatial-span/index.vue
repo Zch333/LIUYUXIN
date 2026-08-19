@@ -12,14 +12,7 @@
 		/>
 		<div v-else class="grid-wrap">
 			<div class="grid">
-				<button
-					v-for="i in 9"
-					:key="i"
-					:class="{ active: active === i - 1, selected: answer.includes(i - 1) }"
-					:aria-label="`第 ${i} 格`"
-					:disabled="isPlaying || submitting"
-					@click="select(i - 1)"
-				>
+				<button v-for="i in 9" :key="i" :class="{ active: active === i - 1, selected: answer.includes(i - 1) }" :aria-label="`第 ${i} 格`" :disabled="isPlaying || submitting" @click="select(i - 1)">
 					{{ i }}
 				</button>
 			</div>
@@ -46,15 +39,7 @@ import { now, waitUntilFrame } from '/@/training-engine/core/clock';
 import { createQualityState, snapshotQuality } from '/@/training-engine/core/quality-control';
 import { enterFullscreen, exitFullscreen } from '/@/training-engine/runtime/fullscreen';
 import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import {
-	createManualTrial,
-	finishTrainingSession,
-	parseTaskParams,
-	readNumberParam,
-	startTrainingSession,
-	trainingSeed,
-	type TrainingSessionContext,
-} from '/@/training-engine/runtime/session';
+import { createManualTrial, finishTrainingSession, parseTaskParams, readNumberParam, startTrainingSession, trainingSeed, type TrainingSessionContext } from '/@/training-engine/runtime/session';
 
 const router = useRouter();
 const route = useRoute();
@@ -96,10 +81,7 @@ const startMode = async (practice: boolean) => {
 		const params = parseTaskParams(session?.paramsJson);
 		// 主路径：后端自适应推荐路径长度（G3）；无推荐时读任务参数
 		const recommendedLen = session?.recommendedDifficulty?.level;
-		const basePathLength =
-			recommendedLen && recommendedLen >= 2 && recommendedLen <= 9
-				? recommendedLen
-				: readNumberParam(params, ['pathLength', 'sequenceLength'], 4);
+		const basePathLength = recommendedLen && recommendedLen >= 2 && recommendedLen <= 9 ? recommendedLen : readNumberParam(params, ['pathLength', 'sequenceLength'], 4);
 		const pathLength = practice ? Math.min(basePathLength, 3) : basePathLength;
 		flashMs = practice ? 520 : readNumberParam(params, ['flashMs', 'stimulusMs'], 650);
 		gapMs = readNumberParam(params, ['gapMs', 'isiMs'], 200);
@@ -170,12 +152,7 @@ const finish = async () => {
 	const visibilityHidden = quality.visibilityHiddenCount > 0;
 	const fullscreenExit = quality.fullscreenExitCount > 0;
 	const longFrame = quality.longFrameCount > 0;
-	const invalidParts = [
-		focusLost ? 'focus_lost' : '',
-		visibilityHidden ? 'visibility_hidden' : '',
-		fullscreenExit ? 'fullscreen_exit' : '',
-		longFrame ? 'long_frame' : '',
-	].filter(Boolean);
+	const invalidParts = [focusLost ? 'focus_lost' : '', visibilityHidden ? 'visibility_hidden' : '', fullscreenExit ? 'fullscreen_exit' : '', longFrame ? 'long_frame' : ''].filter(Boolean);
 
 	const trial = createManualTrial({
 		taskId: session?.taskId,

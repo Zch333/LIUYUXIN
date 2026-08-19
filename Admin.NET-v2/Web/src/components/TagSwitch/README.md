@@ -1,5 +1,7 @@
 # `TagSwitch` 使用说明
 
+> **文档定位**：通用前端组件用法，不是 XinYi 业务规范或发布证据；当前工程状态见 [`../../../../../docs/CURRENT-STATUS.md`](../../../../../docs/CURRENT-STATUS.md)。
+
 `TagSwitch`，是基于 [喵你个汪](https://https://gitee.com/jasondom) PR的 `SysDict`组件封装的标签开关，展示状态下显示为 tag 标签，需要修改时，移动鼠标至 `tag` 上将自动切换为 `switch` ，点击即可切换。本组件与 `switch` 一样，适用于仅有两个不同值的场景(如： 启用/禁用、 是/否、 男/女 等)。
 
 ---

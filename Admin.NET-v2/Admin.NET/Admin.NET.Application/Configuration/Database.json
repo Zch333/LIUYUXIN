@@ -4,13 +4,14 @@
   // 详细数据库配置见SqlSugar官网（第一个为默认库），极力推荐 PostgreSQL 数据库
   // 数据库连接字符串参考地址：https://www.connectionstrings.com/
   "DbConnection": {
+    "AllowDangerousInitialization": false,
     "EnableConsoleSql": false, // 启用控制台打印SQL
     "ConnectionConfigs": [
       {
         //"ConfigId": "1300000000001", // 默认库标识-禁止修改
-        "DbType": "Sqlite", // MySql、SqlServer、Sqlite、Oracle、PostgreSQL、Dm、Kdbndp、Oscar、MySqlConnector、Access、OpenGauss、QuestDB、HG、ClickHouse、GBase、Odbc、Custom
+        "DbType": "PostgreSQL", // MySql、SqlServer、Sqlite、Oracle、PostgreSQL、Dm、Kdbndp、Oscar、MySqlConnector、Access、OpenGauss、QuestDB、HG、ClickHouse、GBase、Odbc、Custom
         "DbNickName": "系统库",
-        "ConnectionString": "DataSource=./Admin.NET.db", // Sqlite
+        "ConnectionString": "", // 必须由安全配置源或环境变量注入
         //"ConnectionString": "PORT=5432;DATABASE=xxx;HOST=localhost;PASSWORD=xxx;USER ID=xxx", // PostgreSQL
         //"ConnectionString": "Server=localhost;Database=xxx;Uid=xxx;Pwd=xxx;SslMode=None;AllowLoadLocalInfile=true;AllowUserVariables=true;", // MySql,
         //"ConnectionString": "User Id=xxx; Password=xxx; Data Source=(DESCRIPTION=(ADDRESS=(PROTOCOL=tcp)(HOST=localhost)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=ORCL)))", // Oracle
@@ -27,18 +28,18 @@
         //	}
         //],
         "DbSettings": {
-          "EnableInitDb": true, // 启用库初始化（若实体没有变化建议关闭）
-          "EnableInitView": true, // 启用视图初始化（若实体和视图没有变化建议关闭）
+          "EnableInitDb": false, // 正式运营与共享环境默认禁止库初始化
+          "EnableInitView": false, // 正式运营与共享环境默认禁止视图初始化
           "EnableDiffLog": false, // 启用库表差异日志
           "EnableUnderLine": false, // 启用驼峰转下划线
           "EnableConnEncrypt": false // 启用数据库连接串加密（国密SM2加解密）
         },
         "TableSettings": {
-          "EnableInitTable": true, // 启用表初始化（若实体没有变化建议关闭）
+          "EnableInitTable": false, // 正式运营与共享环境默认禁止表初始化
           "EnableIncreTable": false // 启用表增量更新（只更新贴了特性[IncreTable]的实体表）
         },
         "SeedSettings": {
-          "EnableInitSeed": true, // 启用种子初始化（若种子没有变化建议关闭）
+          "EnableInitSeed": false, // 正式运营与共享环境默认禁止种子初始化
           "EnableIncreSeed": false // 启用种子增量更新（只更新贴了特性[IncreSeed]的种子表）
         }
       }

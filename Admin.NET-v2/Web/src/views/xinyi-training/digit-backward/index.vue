@@ -31,15 +31,7 @@ import { createQualityState, snapshotQuality } from '/@/training-engine/core/qua
 import { createAudioEngine, type AudioEngine } from '/@/training-engine/runtime/audio';
 import { enterFullscreen, exitFullscreen } from '/@/training-engine/runtime/fullscreen';
 import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import {
-	createManualTrial,
-	finishTrainingSession,
-	parseTaskParams,
-	readNumberParam,
-	startTrainingSession,
-	trainingSeed,
-	type TrainingSessionContext,
-} from '/@/training-engine/runtime/session';
+import { createManualTrial, finishTrainingSession, parseTaskParams, readNumberParam, startTrainingSession, trainingSeed, type TrainingSessionContext } from '/@/training-engine/runtime/session';
 
 const router = useRouter();
 const route = useRoute();
@@ -99,13 +91,8 @@ const startMode = async (practice: boolean) => {
 		const params = parseTaskParams(session?.paramsJson);
 		// 主路径：后端自适应推荐序列长度（G3）
 		const recommendedLen = session?.recommendedDifficulty?.level;
-		const sequenceLength =
-			recommendedLen && recommendedLen >= 2 && recommendedLen <= 7
-				? recommendedLen
-				: readNumberParam(params, ['sequenceLength', 'digitLength'], 5);
-		const displayMs = practice
-			? Math.min(readNumberParam(params, ['displayMs', 'stimulusMs'], 2500), 1800)
-			: readNumberParam(params, ['displayMs', 'stimulusMs'], 2500);
+		const sequenceLength = recommendedLen && recommendedLen >= 2 && recommendedLen <= 7 ? recommendedLen : readNumberParam(params, ['sequenceLength', 'digitLength'], 5);
+		const displayMs = practice ? Math.min(readNumberParam(params, ['displayMs', 'stimulusMs'], 2500), 1800) : readNumberParam(params, ['displayMs', 'stimulusMs'], 2500);
 		const seed = trainingSeed(session, params, practice ? 'digit-backward:practice' : 'digit-backward');
 		if (session?.sessionId) trainingStore.start(session.sessionId);
 		else trainingStore.clear();
@@ -180,12 +167,7 @@ const check = async () => {
 	const visibilityHidden = quality.visibilityHiddenCount > 0;
 	const fullscreenExit = quality.fullscreenExitCount > 0;
 	const longFrame = quality.longFrameCount > 0;
-	const invalidParts = [
-		focusLost ? 'focus_lost' : '',
-		visibilityHidden ? 'visibility_hidden' : '',
-		fullscreenExit ? 'fullscreen_exit' : '',
-		longFrame ? 'long_frame' : '',
-	].filter(Boolean);
+	const invalidParts = [focusLost ? 'focus_lost' : '', visibilityHidden ? 'visibility_hidden' : '', fullscreenExit ? 'fullscreen_exit' : '', longFrame ? 'long_frame' : ''].filter(Boolean);
 
 	const trial = createManualTrial({
 		taskId: session?.taskId,

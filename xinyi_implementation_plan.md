@@ -2,13 +2,21 @@
 
 > 适用范围：`Admin.NET-v2` 项目中的"心忆轻训"模块（后端 `Admin.NET.Application/XinYi`、前端 `Web/src/views/xinyi-*` 与 `Web/src/training-engine`）。
 >
-> 文档定位（SDD 第 3 层·技术计划）：本文件由规范层（`BLUE.MD` v2.2 + `docs/plan/00~18`）生成，是**代码事实盘点 + V1.1 正式运营版可执行落地规划**。规范是核心事实来源，本计划与代码只是持续再生的输出物；调试发现的规范/计划错误必须回写上游文档。
+> 文档定位（SDD 第 3 层·技术计划）：本文件由规范层（`BLUE.MD` v2.6 + `docs/plan/00~18` v1.2）生成，是**代码事实盘点 + V1.1 正式运营版可执行落地规划**。规范是核心事实来源，本计划与代码只是持续再生的输出物；调试发现的规范/计划错误必须回写上游文档。
 >
-> 基准文档：`BLUE.MD`（v2.2）、`docs/plan/00~18`、`指令.md`、`规范.md`、`profession.md`、`profession-2.md`、`AGENTS.md`、`Admin.NET-v2/CLAUDE.md`、`Admin.NET-v2/心忆轻训权限守卫AOP改造方案.md`、`docs/xinyi/sql/*`。
+> 当前可用基准文档：`BLUE.MD`（v2.6）、`docs/plan/00~18`（v1.2）、`docs/CURRENT-STATUS.md`、`principle,design＆bluePrint.md`、`规范.md`、`AGENTS.md`、`Admin.NET-v2/CLAUDE.md`、`Admin.NET-v2/心忆轻训权限守卫AOP改造方案.md`、`docs/xinyi/sql/*`。历史段落引用的 `profession.md`、`docs/profession-2.md`、`docs/profession-3.md` 当前不在工作区，仅保留来源追溯，不得作为未经复核的现行证据。
 >
-> 扫描日期：2026-07-02（代码事实复扫）／2026-07-06（对齐 `BLUE.MD` v2.1）／2026-07-07（对齐 `BLUE.MD` v2.2，学术补丁落地 + 代码事实漂移修正）／2026-07-09（V1.1 正式运营版代码落地）／2026-07-10（学术 P0 心理测量/报告学）／2026-07-28（训练闭环、工程门禁与发布证据复核）／**2026-07-29（无损 Int64 全模块前端边界与发布门校准）**。技术栈以真实配置为准：后端 .NET 10 + Furion 4.9.x + SqlSugarCore 5.1.x；前端 Vue 3.5 + Vite 8 + Element Plus 2 + Pinia + TypeScript，pnpm 11 / Node ≥ 22。
+> 扫描日期：2026-07-02（代码事实复扫）／2026-07-06（对齐 `BLUE.MD` v2.1）／2026-07-07（对齐 `BLUE.MD` v2.2，学术补丁落地 + 代码事实漂移修正）／2026-07-09（V1.1 正式运营版代码落地）／2026-07-10（学术 P0 心理测量/报告学）／2026-07-28（训练闭环、工程门禁与发布证据复核）／2026-07-29（无损 Int64 全模块前端边界与发布门校准）／**2026-08-19（SDK 10.0.303 基线与本地工程门禁收口）**。技术栈以真实配置为准：后端 .NET 10 + Furion 4.9.x + SqlSugarCore 5.1.x；前端 Vue 3.5 + Vite 8 + Element Plus 2 + Pinia + TypeScript，pnpm 11 / Node ≥ 22。
 >
-> **v2.13 当前有效发布口径（2026-07-29，覆盖下文更早的“已清零/可正式运营”表述）**：心忆前端已统一 Snowflake Int64 的无损字符串边界，覆盖 API 契约、管理表单、训练 HMAC、IndexedDB、Pinia、路由与回传，消除浏览器 `Number` 截断后串改主键的系统性缺陷；本轮 SDK、Application/全解决方案 build、357 项 XinYi 测试、前端 lint/生产构建和 NuGet 全解决方案传递依赖审计均通过。**当前仍不是正式发布 Go**：`docs/plan/00~18`、`global.json`、专项 CI 等关键交付目前存在于工作区但尚未纳入版本控制；共享测试配置启用了自动建表/种子，未经受控窗口不得直接启动；数据库/Redis、浏览器全角色 E2E、并发重放及 Trial 完整载荷签名协议仍待闭环。精确门禁和剩余动作见文末 v2.13。
+> **v2.17 当前唯一有效执行口径（2026-08-19，覆盖下文全部历史快照中的 SDK、测试数字、安全结论与发布判断）**：唯一后端验收基线为 SDK `10.0.303` + `net10.0`；战略规范以 `BLUE.MD` v2.6、战术规范以 `docs/plan/00~18` v1.2 为准，实时工程状态统一登记于 [`docs/CURRENT-STATUS.md`](docs/CURRENT-STATUS.md)。本轮非安全代码与本地工程门禁已收口，但 NuGet 与 npm 官方生产依赖审计仍命中 High/Critical，且共享 PostgreSQL/Redis/Kafka/MinIO、全角色浏览器、并发/故障与恢复演练尚未执行，因此正式发布判定为 **No-Go**。
+>
+> **v2.17 当前实测证据**：① 根目录与 `Admin.NET-v2/Admin.NET` 均精确解析 SDK `10.0.303`；Application build 0 error（766 warnings），全解决方案 `net10.0` build 0 error（52 warnings，串行增量口径）。② XinYi 测试 506 passed / 3 个 Live skeleton skipped / 0 failed；数据库启动与仓库配置安全测试 6 passed / 0 failed。③ Node `24.14.1`、pnpm `11.5.0` 下，XinYi TypeScript、ESLint、作用域 Prettier、138 个 API 键完整性检查和 Vite 生产构建（5447 modules，56.59s）通过。④ Application 与 Web.Entry 仓库 `Database.json` 均保持空连接串、`AllowDangerousInitialization=false`、建库/建表/视图/种子/增量更新全部关闭，并由自动化测试锁定。⑤ NuGet 官方审计确认 `Admin.NET.Core` 直接依赖 `SSH.NET 2025.1.0` 存在 High 漏洞并传递到 Web/测试/插件；npm 官方生产依赖审计为 49 项（2 critical / 21 high / 22 moderate / 4 low），`vue-plugin-hiprint → jspdf` 命中 2 项 critical；后端严格审计产生 5 errors，`pnpm run audit:prod` 以 exit 1 拒绝，证明安全门按设计阻断而非“审计通过”。
+>
+> **v2.16 历史工程快照（2026-08-19，已由 v2.17 覆盖）**：这是本轮代码与本地工程门禁刚收口时的证据记录；其中具体数字已汇入 v2.17 与 `docs/CURRENT-STATUS.md`，不得单独据此作发布判断。
+>
+> **v2.15 历史发布口径（2026-08-10，已由 v2.17 覆盖）**：`docs/plan/00~18` 已按当时的 `BLUE.MD` v2.4 恢复；数据库连接串改由安全配置源注入，schema/seed 初始化默认关闭并增加显式启动授权策略。当时本地证据为 SDK 10.0.302、串行非增量全解决方案 build 0 error/1553 warnings（主要是解决方案重复项目产生的重复 XHFH001 文件头告警及既有过时 API 告警）、XinYi 及基础工具测试 541 passed/3 Live skipped、pnpm 11.5.0 前端专项 typecheck/ESLint/Prettier/API 键检查与生产构建全部通过；XinYi 业务页面显式 `any` 已清零。该段仅供追溯，不得覆盖当前安全审计结果。
+>
+> **v2.13 历史发布口径（2026-07-29，已由 v2.17 覆盖）**：心忆前端当时完成 Snowflake Int64 无损字符串边界改造，覆盖 API 契约、管理表单、训练 HMAC、IndexedDB、Pinia、路由与回传；当时记录了 SDK、build、357 项 XinYi 测试、前端 lint/生产构建和 NuGet 审计结果。该段只保留为演进历史，其中自动初始化风险、依赖审计和发布判断均不得作为当前事实。
 >
 > **v2.14 落地纪要（2026-07-31 · 复审报告证据化整改）**：依 `review.md` 对可由现行规范与代码事实直接支持的缺陷落地修复，对需要新协议或产品决策的项目保留为发布前设计门。① **P1-3 审批状态机**：新增 `Domain/XyReviewStateMachine.cs` 唯一合法迁移表；`ApproveExport`/`ApproveDataRequest` 改为带旧状态 `Pending` 条件的数据库 CAS + `ReviewUserId/ReviewTime/ReviewRemark` 审批证据字段（两表新增列），并通过 `UnitOfWork` 约束状态与审计写入。② **P1-4 下载审计证据链**：前端移除独立写日志调用；后端为兼容既有 API 契约保留 `download-log`/`export/download-log` 路由但统一 Fail Fast 拒绝写入，权威下载审计仅由真实下载路径验签成功后追加。③ **P1-5 审计 IP**：业务代码只读 Forwarded Headers Middleware 处理后的 `RemoteIpAddress`；未配置代理名单时保留框架默认 Loopback 信任边界，配置 `ForwardedHeaders:KnownProxies/ForwardLimit` 时才替换为显式受信代理，非法 IP 启动即失败。④ **P1-6 Worker 崩溃恢复**：`XyExportJob` 新增 `WorkerId/LeaseUntil/AttemptCount/LastError`；领取条件扩展为 `Approved OR (Processing AND LeaseUntil<now)`，完成/失败回写加 WorkerId 守卫；失败未达上限回 `Approved` 重排队，达上限（3 次）入死信 `Closed`；租约 10min > 单任务超时 5min，当前非流式任务无需心跳。⑤ **P1-1 导出字段策略**：新增 `Domain/XyExportFieldPolicy.cs`，拆分 `ResearchDeidentified`（默认删除 ParticipantNo/SchoolId/ClassId/GradeName/Consent 状态/RiskLevel，墙钟时间泛化到日，Session 派生 SessionDurationMs）与 `SubjectAccessRequest`（PersonalData 主体完整副本）；量表 Feedback 经代码核实为系统生成非诊断化文案而非被试自由文本，保留并澄清。⑥ **P1-2 删除语义**：新增 `Domain/XyErasurePolicy.cs` 逐表策略（Erase/RetainAnonymized/RetainMinimal），`AnonymizeParticipant` 补 SchoolId/ClassId 清零与监护人授权匿名化，审计措辞明确为"撤回直接身份绑定、匿名保留科研记录"，不虚构物理删除。⑦ **P2 收口**：P2-2 使用同卷唯一 tmp、显式 Flush、长度校验、Move 原子发布，并在生成失败/CAS 失权时清理孤儿文件；P2-3 以 `XinYi:Export:AllowLegacyV1Read` 默认关闭遗留 CBC 读取；P2-5 将 Cronbach α 改为一次分组、完整性统计改为数据库侧 Join 聚合；P2-1 先以全数据集 50 万行、256MB 明文字节、5 分钟超时限制 OOM/长任务风险；P2-4 先支持 Base64 32 字节随机密钥，分块流式 AEAD 与 XYENC3/KeyId 密钥环因缺少冻结帧协议和轮换策略暂缓，不得宣称已完成。⑧ **本轮静态验证**：SDK 10.0.302；全解决方案串行 build 0 warning/0 error；XinYi 450 passed、3 个 Live 骨架 skipped；前端全量 ESLint 0 error、专项 Prettier 通过、`pnpm build` 成功。**仍未覆盖**：实体新增列的受控数据库同步/回滚验证、CAS/租约/SqlSugar Join 的真实 PostgreSQL 翻译与并发测试、代理链部署验证、文件崩溃注入、UI 下载链路、数据库/Redis/浏览器 E2E；`vue-tsc` 未安装，未形成独立类型检查证据。
 >
@@ -84,7 +92,7 @@
 2. **星尘衰减规则**：纯函数 `XyStardustPolicy`（奖励 + 漏训衰减 + 连续天数一次决策）由 `xy_point_rule` 表驱动（`DailyTraining`/`StardustDecay`），`ClientAppService.AwardTrainingStardust` 幂等结算并在衰减时发非诊断化站内通知。
 3. **情绪风险词策略**：`Domain/XyEmotionRiskPolicy.cs` 红/橙两级词表纯函数判定，`ClientAppService` 情绪日志提交已接线。
 4. **锁库写保护**：`XyDataLockGuard.DecideWriteAccess` 决策记录 + `EnsureProjectWritable` 在学生端 `session/start|upload|finish`、`scale/submit`、`data-request` 与科研端全部写路径前置拦截并落审计。
-5. **测试基线**：`Admin.NET.Test/XinYi/Domain/` 已有 4 个单测文件（`XyDomainTests`/`XyAdaptiveEngineTests`/`XyAccessPolicyTests`/`XyFeedbackGeneratorTests`），覆盖状态机、门控、Trial 有效性、风险、哈希、锁库、星尘、分层、风险规则引擎、访问策略。
+5. **测试基线**：`Admin.NET.Test/XinYi/` 当前有 30 个活动 C# 测试文件，其中 `Domain/` 28 个，覆盖状态机、门控、Trial 完整性、风险、哈希、锁库、星尘、分层、权限、导出、HRV、心理测量和生命周期等；最近过滤运行结果为 506 passed / 3 Live skipped。
 6. **测试账号种子**：`XyTestUserSeedData` 预置 13 个心忆测试账号（3 个不同生命周期学生 + 各角色端各 1），12 个心忆角色（新增 `xinyi_compliance_officer`、`xinyi_operation_manager`）。
 
 > ⚠️ **测试现状（修正）**：函数式核心单测已建立；**仍缺**端到端权限隔离/锁库集成回归、前端引擎自动化测试。整体可用性仍需按 3.8 验证计划逐项确认。
@@ -98,11 +106,11 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| 数据库 DDL | 40 张 `xy_` 表，含数据字典/枚举字典/实体映射/迁移说明 |
-| 后端实体 Entity | 40 个实体按上下文分布于 `Contexts/*/Entities/` + `Shared/CrossCuttingEntities.cs`；Trial 20 个遥测字段 |
+| 数据库 DDL | 41 张 `xy_` 表，含 HRV 追加型记录表及数据字典/枚举字典/实体映射/迁移说明 |
+| 后端实体 Entity | 41 个活动实体按上下文分布于 `Contexts/*/Entities/` + `Shared/Entities/`；Trial 20 个遥测字段 |
 | 后端枚举 Enum | 19 枚举集中于 `Shared/Enums.cs`（17 必需 + `XyReviewStatusEnum`/`XySessionStatusEnum`） |
 | 后端 DTO | `Contexts/*/Dtos/` + `Shared/SharedDtos.cs`；Input/Output、脱敏标记 |
-| 后端 Service/API | 7 个 AppService + Guard/Masker，103 端点路由，分布于 `Contexts/*/Services/` |
+| 后端 Service/API | 7 个 AppService + Guard/Masker；活动代码静态扫描为 144 个 HTTP 方法特性，分布于 `Contexts/*/Services/` |
 | 领域函数式核心 | `Domain/` 按规则能力拆分的纯函数模块：门控/状态机、训练质控、风险、调度、心理测量、报告元数据等 |
 | 前端页面 | 52 页面；`TrainingLayout` 沉浸式布局 |
 | 训练引擎 | 七类任务运行时 + 计时/质控/IndexedDB 补传/HMAC；正式运行证据仍待浏览器 E2E |
@@ -116,9 +124,9 @@
 
 ### 3.2.1 数据库（DDL）
 
-源文件：`docs/xinyi/sql/xinyi_postgresql_schema.sql`（40 张表）、`xinyi_data_dictionary.md`、`xinyi_enum_dictionary.md`、`xinyi_entity_mapping.md`、`xinyi_migration_notes.md`。
+源文件：`docs/xinyi/sql/xinyi_postgresql_schema.sql`（41 张表）、`xinyi_data_dictionary.md`、`xinyi_enum_dictionary.md`、`xinyi_entity_mapping.md`、`xinyi_migration_notes.md`。
 
-**对照 `指令.md` 第五节 37 个领域 / 40 张目标表**：全部存在，且补齐了 `BLUE.MD` 第 19 节遗漏的 `xy_scale_option`、`xy_training_plan_item`、`xy_point_rule`、`xy_export_download_log`。
+**对照 `指令.md` 第五节 37 个领域 / 40 张历史目标表**：历史目标均已覆盖；当前 DDL 为 41 张，新增 `xy_hrv_record` 承载 BLUE 10A 的 HRV 追加型子研究数据，并补齐 `xy_scale_option`、`xy_training_plan_item`、`xy_point_rule`、`xy_export_download_log` 等映射。
 
 | 表名 | 状态 | 备注 |
 | --- | :--: | --- |
@@ -158,7 +166,7 @@
 
 ### 3.2.3 后端枚举（Enum）
 
-源文件：`XinYi/Shared/Enums.cs`（19 个枚举）。原 `Enum/XyEnums.cs` 已冻结为 `.legacy.cs`。
+源文件：`XinYi/Shared/Enums.cs`（20 个枚举）。原 `Enum/XyEnums.cs` 已冻结为 `.legacy.cs`。
 
 `指令.md` 第六节要求的 17 个枚举**全部存在**，且每个枚举值均带 `[Description]`：
 
@@ -197,7 +205,7 @@
 
 ### 3.2.5 后端服务（Service）
 
-源文件：`XinYi/Contexts/*/Services/*.cs`（7 个 AppService）+ `XinYi/Shared/XyAccessGuard.cs` + `XinYi/Shared/DataMasker.cs`。原 `Service/XyServices.cs`（4,473 行）已冻结为 `.legacy.cs`；路由与端点保持不变。
+源文件：`XinYi/Contexts/*/Services/*.cs`（7 个 AppService，当前静态扫描 144 个 HTTP 方法特性）+ `XinYi/Shared/XyAccessGuard.cs` + `XinYi/Shared/DataMasker.cs`。原 `Service/XyServices.cs`（4,473 行）已冻结为 `.legacy.cs`；路由兼容性须由 OpenAPI/API 键门禁持续验证。
 
 | AppService（上下文） | 路由组 | 端点数 | 接口覆盖 |
 | --- | --- | ---: | --- |
@@ -250,14 +258,14 @@
 
 源文件：`Web/src/api/xinyi/index.ts`（barrel 合并导出）+ `Web/src/api/xinyi/modules/*.ts`（client/admin/teacher/research/compliance/operation + base）。
 
-- ✅ **覆盖全部 103 个后端端点**（按上下文分散到 6 个 `modules/*.ts`），含 `scaleDetail`、`approveExport`、`dataIntegrity`、`releaseDataLock`、`recheckReminders`、`rctBalanceReport` 等接口；barrel 以 `xinyiApi.xxx()` 兼容旧调用。
+- ✅ API 按上下文分散到 6 个 `modules/*.ts`，含 `scaleDetail`、`approveExport`、`dataIntegrity`、`releaseDataLock`、`recheckReminders`、`rctBalanceReport` 等接口；当前扁平键门验证 138 个键、9 组遗留重复在白名单内。后端 144 个 HTTP 方法特性与最终 OpenAPI/前端覆盖关系仍须由生成与契约门持续核对，禁止复用旧“103 个全部覆盖”数字。
 - ✅ 统一走项目 `axiosInstance`（`/@/utils/axios-utils`），`unwrap` 自动解包 `res.data.result`。
 - ✅ `saveSchool`/`saveClass` 按 `data.id` 自动切换 POST/PUT。
-- ⚠️ 全量 `Record<string, any>` 弱类型；后端稳定后建议迁移到 `pnpm run build-api-ps` 生成式客户端或补充 TS 类型（P2）。
+- ✅ 2026-08-19 复扫 XinYi API/页面/训练引擎未发现显式 `any`，专项 TypeScript 门通过；Controller/DTO 变更后仍必须运行 `pnpm run build-api-ps` 并复验生成契约。
 
 ### 3.2.8 训练引擎（Training Engine）
 
-源目录：`Web/src/training-engine`（31 个文件）。目录结构与 `指令.md` 第九节建议**完全一致**：
+源目录：`Web/src/training-engine`（当前 42 个文件）。下列为核心目录结构摘要；新增 HRV、情绪动力学、校准、对象池、完整性与训练守卫文件已超出早期 31 文件清单：
 
 ```text
 core/      clock.ts scheduler.ts trial-runner.ts adaptive.ts scoring.ts randomizer.ts quality-control.ts
@@ -304,12 +312,12 @@ types/     task.ts session.ts trial.ts response.ts
 
 > 划分原则：**P0 = 阻塞试点验收**；**P1 = 重要、试点期内补齐**；**P2 = 工程化优化、可迭代**。
 
-### P0（历史缺口清单；当前发布门以文首/文末 v2.12 为准）
+### P0（历史缺口清单；当前发布门仅以文首 v2.17 与 `docs/CURRENT-STATUS.md` 为准）
 
 | # | 缺口 | 状态 | 落地说明 |
 | --: | --- | --- | --- |
 | P0-1 | 管理端 `school`/`grade-class`/`task`/`scale` 四页 CRUD | ✅ 已完成 | 分页/搜索/编辑弹窗/DTO 字段列/`v-auth` 全部补齐 |
-| P0-2 | 后端构建验证（SDK `10.0.302` + `net10.0`） | ✅ 已完成 | 根目录 `global.json` 精确锁定 SDK；`dotnet build -f net10.0` 0 error |
+| P0-2 | 后端构建验证（SDK `10.0.303` + `net10.0`） | ✅ 本轮通过 | 两处 `dotnet --version` 均为 `10.0.303`；Application/全解决方案构建 0 error，旧版构建数字未复用 |
 | P0-3 | 可重复执行的试点种子数据 | ✅ 已完成 | `XyPilotSeedData.cs` 幂等生成全链路演示数据 |
 
 ### P1（试点期内补齐）
@@ -3444,7 +3452,7 @@ flowchart LR
 
 ## 3.8 验证计划
 
-### 3.8.1 后端构建（强制 SDK `10.0.302`，明确 `-f net10.0`）
+### 3.8.1 后端构建（强制 SDK `10.0.303`，明确 `-f net10.0`）
 
 ```powershell
 cd C:\D\WORK\NewP\LIUYUXIN\Admin.NET-v2\Admin.NET
@@ -3454,7 +3462,7 @@ cd C:\D\WORK\NewP\LIUYUXIN\Admin.NET-v2\Admin.NET
 & 'C:\Program Files\dotnet\dotnet.exe' test .\Admin.NET.Test\Admin.NET.Test.csproj -f net10.0
 ```
 
-验收要求：`--version` 必须输出根目录 `global.json` 锁定的 `10.0.302`。如果输出不是 `10.0.302`，必须停止并报告 SDK 版本不一致，不得用 SDK `8.0.423`、`6.0.428` 或其他版本替代。
+验收要求：`--version` 必须输出根目录 `global.json` 锁定的 `10.0.303`。如果输出不是 `10.0.303`，必须停止并报告 SDK 版本不一致，不得用 SDK `10.0.302`、`8.0.423`、`6.0.428` 或其他版本替代。
 
 ### 3.8.2 前端构建
 
@@ -3566,8 +3574,8 @@ Select-String -Path .\xinyi-*\* -Pattern '焦虑症','心理疾病','诊断','�
 | 前端 API | 由环境配置注入 | HTTPS 同源/可信跨域，Web Crypto 可用，禁止将密钥打包进前端 |
 | Docker | 历史配置与当前目标框架不一致 | 按仓库契约继续忽略；未经单独批准不得作为本轮发布证据或擅自修复 |
 
-> **当前环境状态（2026-07-28）**：SDK 基线已正式调整并由 `global.json` 锁定为 `10.0.302`；
-> 后端构建与 Domain/Contract tests 已通过，但后端启动、数据库/Redis/Kafka/MinIO 连通与真实业务写入仍未在本轮执行。
+> **当前环境状态（2026-08-19）**：SDK 基线经用户授权调整为 `10.0.303`，根目录与后端子目录 `global.json`、CI 和执行契约同步收口；
+> 本地后端构建、XinYi/数据库安全测试及前端静态与生产构建门禁已重新执行并通过。后端启动、数据库/Redis/Kafka/MinIO 连通与真实业务写入不在本轮授权范围。
 > 更早文档中的“服务器已提供/后端可正常启动”属于历史描述，不能视为当前确认。
 
 ---
@@ -3576,10 +3584,11 @@ Select-String -Path .\xinyi-*\* -Pattern '焦虑症','心理疾病','诊断','�
 
 | 风险 | 现状 | 影响 | 处置建议 |
 | --- | --- | --- | --- |
-| ~~SDK 版本不一致~~ | ✅ 根目录 `global.json` 锁定 `10.0.302`，根目录与后端目录解析一致 | SDK 漂移风险已受控 | CI 继续执行精确版本检查 |
+| SDK 基线切换 | ✅ `10.0.303` 已在根目录、后端子目录与 CI 同步并重验 | 任一入口残留旧版本都会造成不可复现 | CI 同时校验两处精确版本；任何变更触发专项工作流 |
 | ~~前端缺 lock 文件~~ | ✅ `Web/pnpm-lock.yaml` 已存在，`pnpm install --frozen-lockfile` 通过 | 依赖可复现 | CI 固定 pnpm `11.5.0` 并继续使用 frozen lock |
 | **Docker 历史不一致** | compose 挂 `net9.0`、Dockerfile aspnet 6.0、端口 5050/5005 混用 | 容器部署可能失败 | 仅记录，忽略Docker，**不擅自改 Docker**，部署前复核 |
-| **后端依赖告警** | `SharpCompress`/`Snappier`/`SQLitePCLRaw` 漏洞/过时 API | 非本模块新增 | 登记风险窗口，**不升级** |
+| **后端依赖告警** | `Admin.NET.Core` 直接依赖 `SSH.NET 2025.1.0`，NuGet 审计报告 High 漏洞并传递至 Web/测试/插件 | 正式发布安全门未通过 | 在依赖变更审批后升级/替换并重新运行全解决方案漏洞审计、构建与回归；未关闭前保持 No-Go |
+| **前端生产依赖漏洞** | npm 官方审计 49 项：2 critical / 21 high / 22 moderate / 4 low；critical 均经 `vue-plugin-hiprint → jspdf` 传递 | 本地生产构建可完成，但供应链安全门未通过 | 依赖变更审批后优先消除 critical/high，复跑官方 audit、生产构建、打印链路与 CSP 回归；未关闭前保持 No-Go |
 | **前端构建告警** | MQTT ESM 导入已于 2026-07-28 修复；仍有第三方 `hiprint`/`vform3` direct eval 与大 chunk | CSP/首屏性能仍需治理 | 不擅自升级依赖；先做 CSP 影响评估与真实首屏性能基线 |
 | ~~锁库写保护未落地~~ | ✅ 已落地：写入端调用 `XyDataLockGuard` 并落审计 | — | 仅需补回归测试 |
 | ~~导出仅状态占位~~ | ✅ 已落地：`XyExportJobWorker` 生成 CSV 并写回 `FileUrl` | — | 可迭代接私有 OSS |
@@ -3596,15 +3605,15 @@ Select-String -Path .\xinyi-*\* -Pattern '焦虑症','心理疾病','诊断','�
 
 | 层 | 文件（重构后真实路径） | 说明 |
 | --- | --- | --- |
-| 实体 | `XinYi/Contexts/*/Entities/*.cs` + `XinYi/Shared/CrossCuttingEntities.cs` | 40 实体（按上下文） |
-| 枚举 | `XinYi/Shared/Enums.cs` | 19 枚举 |
+| 实体 | `XinYi/Contexts/*/Entities/*.cs` + `XinYi/Shared/Entities/*.cs` | 41 个活动实体（按上下文） |
+| 枚举 | `XinYi/Shared/Enums.cs` | 20 个枚举 / 96 个数值对 |
 | DTO | `XinYi/Contexts/*/Dtos/*.cs` + `XinYi/Shared/SharedDtos.cs` | Input/Output 全集 |
-| 服务 | `XinYi/Contexts/*/Services/*.cs`（7 AppService）+ `XinYi/Shared/XyAccessGuard.cs` + `DataMasker.cs` | 103 端点 + Guard + Masker |
-| 领域 | `XinYi/Domain/XyDomain.cs`、`XyAdaptiveEngine.cs`、`XyFeedbackGenerator.cs` | 函数式核心 |
+| 服务 | `XinYi/Contexts/*/Services/*.cs`（7 AppService）+ `XinYi/Shared/XyAccessGuard.cs` + `DataMasker.cs` | 144 个 HTTP 方法特性 + Guard + Masker；唯一路由以 OpenAPI 为准 |
+| 领域 | `XinYi/Domain/*.cs` | 23 个活动 C# 文件；函数式核心 |
 | 任务 | `XinYi/Job/XyExportJobWorker.cs` | 导出 CSV 生成 |
 | 种子 | `XinYi/SeedData/SysMenuSeedData.cs`、`XySysRoleSeedData.cs`、`XySysRoleMenuSeedData.cs`、`XyPilotSeedData.cs` | 菜单/角色/权限/试点 |
 | 冻结 | `XinYi/{Entity,Dto,Enum,Service}/*.legacy.cs` | `#if false` 原始快照 |
-| 前端 | `Web/src/api/xinyi/{index.ts,modules/*.ts}`、`Web/src/views/xinyi-*/**`、`Web/src/stores/xinyi*.ts`、`Web/src/training-engine/**` | 模块化 API/页面/store/引擎 |
+| 前端 | `Web/src/api/xinyi/{index.ts,modules/*.ts}`、`Web/src/views/xinyi-*/**`、`Web/src/stores/xinyi*.ts`、`Web/src/training-engine/**` | 58 个 Vue 页面 / 7 个 store / 42 个训练引擎文件；模块化 API |
 | DDL | `docs/xinyi/sql/xinyi_postgresql_schema.sql` + 四份字典/映射/迁移 md | 数据库 |
 
 **落地状态（原"待新增"清单）**：
@@ -3616,20 +3625,22 @@ Select-String -Path .\xinyi-*\* -Pattern '焦虑症','心理疾病','诊断','�
 | P1 | `XinYi/Domain/XyDomain.cs`（`XyDataLockGuard`/`XyStratify`/`XyRiskRuleEngine`） | 锁库守卫/分层随机/风险规则纯函数 | ✅ 已完成 |
 | P1 | `XinYi/Job/XyExportJobWorker.cs` | 导出 CSV 生成任务 | ✅ 已完成 |
 | P1 | `Web/src/layouts/TrainingLayout.vue` | 沉浸式布局 | ✅ 已完成 |
-| P1 | `Admin.NET.Test/XinYi/XyDomainTests.cs` | 函数式核心单测 | ⏳ 待做 |
+| P1 | `Admin.NET.Test/XinYi/Domain/XyDomainTests.cs` | 函数式核心单测 | ✅ 已存在；当前 XinYi 过滤测试总计 506 passed / 3 Live skipped |
 
-**后续待做**：补齐函数式核心单测 + 端到端权限/锁库集成测试（3.8.5）；P2 训练引擎高级质控与 Excel 导入导出。
+**当前后续重点**：先消除 NuGet/npm High/Critical 供应链阻断；随后在受控环境补齐 3 个 Live HTTP、端到端权限/锁库、真实数据库/Redis、浏览器训练、并发重放与恢复证据。既有函数式核心测试不得被旧“待做”表述覆盖。
 
-### 3.11.2 API 端点汇总（103 个，按组；路由重构后不变）
+### 3.11.2 API HTTP 方法特性汇总（144 个，2026-08-19 静态扫描）
 
-| 组 | 路由前缀 | 端点数 | AppService | 代表端点 |
+> 数字按活动 AppService 文件中的 `[HttpGet]/[HttpPost]/...` 特性计数；别名、重复模板与最终唯一 OpenAPI operation 必须由 API 生成/键检查另行验证，不能仅凭该表宣称 144 条唯一外部路由。
+
+| 组 | 路由前缀 | HTTP 特性数 | AppService | 代表端点 |
 | --- | --- | ---: | --- | --- |
-| 管理端 | `/api/xinyi/admin` | 30 | School + Participant | `school/page`、`account/import`、`account/reset-password`、`task`、`scale`、`audit/page` |
-| 学生端 | `/api/xinyi/client` | 17 | Client | `today`、`consent/sign`、`device/check-result`、`training/session/upload`、`scale/submit`、`report/my` |
-| 教师端 | `/api/xinyi/teacher` | 12 | Teacher | `dashboard`、`class/{id}/risk-list`、`risk/handle`、`referral/create`、`recheck-reminders` |
-| 科研端 | `/api/xinyi/research` | 27 | Research | `project`、`participant/status`、`rct/randomize`、`rct/lock`、`data-integrity`、`data-lock`、`export/apply` |
+| 管理端 | `/api/xinyi/admin` | 60 | School + Participant | `school/page`、`account/import`、`account/reset-password`、`task`、`scale`、`audit/page` |
+| 学生端 | `/api/xinyi/client` | 23 | Client | `today`、`consent/sign`、`device/check-result`、`training/session/upload`、`scale/submit`、`report/my` |
+| 教师端 | `/api/xinyi/teacher` | 13 | Teacher | `dashboard`、`class/{id}/risk-list`、`risk/handle`、`referral/create`、`recheck-reminders` |
+| 科研端 | `/api/xinyi/research` | 30 | Research | `project`、`participant/status`、`rct/randomize`、`rct/lock`、`data-integrity`、`data-lock`、`export/apply` |
 | 运营端 | `/api/xinyi/operation` | 6 | Operation | `dashboard`、`retention`、`badge`、`ranking`、`growth` |
-| 合规端 | `/api/xinyi/compliance` | 11 | Compliance | `data-request/approve`、`export/approve`、`download-log`、`audit/page`、`data-lock/page` |
+| 合规端 | `/api/xinyi/compliance` | 12 | Compliance | `data-request/approve`、`export/approve`、`download-log`、`audit/page`、`data-lock/page` |
 
 ### 3.11.3 数据库关系图（ERD 摘要）
 
@@ -3666,7 +3677,7 @@ erDiagram
 
 ## 3.12 保留项与后续演进
 
-以下问题/改进项由审阅方提出，但经与用户确认，它们属于架构治理、体验优化、蓝图 MVP 深化或前置性能优化项，**不是当前试点可证实阻断安全合规或最小功能验收的 bug**。强行推进会扩大接口、菜单、角色、训练任务类型和页面边界，导致 pilot 范围不可控。
+以下问题/改进项源于历次审阅。多数仍属于架构治理、体验优化或运行验收，不应无授权扩张范围；但 **#8 供应链漏洞已由 2026-08-19 官方审计升级为正式发布 G0 硬阻断**，不得继续按“低风险保留项”处理。状态以文首 v2.17 与 `docs/CURRENT-STATUS.md` 为准。
 
 
 
@@ -3677,9 +3688,9 @@ erDiagram
 | 3 | 训练引擎对象池 Zero Allocation | ◐ 性能优化（v2.6 部分解除） | **键任务**（nback/stroop/dot-probe）已接 `TrialPool` + 批量 `setTrials`；**单试次** digit/spatial 用会话级质控+setTrials（无需池）。长帧 rAF/监听 dispose/上传 `__uploadDone` 已齐 | 真人音频素材 + 可选刺激 DOM 直写再测抖动 | 低 |
 | 4 | 账号页面 ID 选择器 | ✅ 已落地 2026-07-10 | 单建、候选关联、批量行与被试查询均改为 form-init 返回的项目/学校/班级真实选择器；学校变化联动过滤班级 | 后续仅观察超大组织选项的分页需求 | 低 |
 | 5 | `XyAccessGuard.StudentRoleId` 硬编码 | ✅ 已落地 2026-07-24 | 开户路径 Code 动态解析；常量已 `[Obsolete]` 禁止新代码使用；`.legacy.cs` 仍可查阅 | 无（除非删种子 Id 兼容） | 低 |
-| 6 | 数字倒背真人音频素材 | 资产/体验 | 当前已使用 `AudioContext` + `speechSynthesis`（Web Speech API）实现语音播报，避免 `<audio>` 标签；真人素材需要录音文件、授权、格式、CDN/本地部署和加载回退机制 | 若临床要求标准化发音（排除方言差异、固定语速/音色），再引入真人音频资产；否则保持 TTS | 低 |
-| 7 | Docker 历史配置不一致 | 部署治理 | `docker-compose.yml` 映射 `9102:5050` 但 Nginx 指向 `5005`；挂载 `bin/Release/net9.0` 但 csproj 为 `net8.0;net10.0`；`Dockerfile` 使用 aspnet 6.0 与目标框架不一致。当前本地开发不依赖 Docker，强修会扩大部署边界 | 正式部署前统一 Docker 配置：端口对齐 `5005`、目标框架对齐 `net10.0`、基础镜像对齐 aspnet 10.0。**当前一直处于开发阶段，完全忽略 Docker！** | 极低 |
-| 8 | 依赖升级治理（NuGet 漏洞告警） | ✅ 当前审计清零 / 持续治理 | 2026-07-29 对解决方案执行 `dotnet list package --vulnerable --include-transitive --no-restore`，11 个项目均未发现当前源已知易受攻击包 | CI 持续执行审计；任何后续升级仍按依赖变更审批门处理 | 低 |
+| 6 | 数字倒背真人音频素材 | ◐ 资产已入库 / 浏览器待验 | `public/xinyi/audio/digits/0.wav`~`9.wav` 与回退链已存在；当前仅确认文件事实，未在目标浏览器逐个验证解码、音量、授权和缓存行为 | 在受控浏览器 E2E 中验证 10 个文件及 TTS/visual 降级，并留存素材授权 | 中（验收前） |
+| 7 | Docker 历史配置不一致 | 明确排除 | Docker 目标框架、镜像和端口与当前工程不一致；仓库执行契约要求忽略，不能作为验收路径 | 不修复、不运行现有 Docker；正式部署方案另立受控任务并经授权选择部署制品 | 不纳入当前验收 |
+| 8 | 依赖升级治理（NuGet/npm 漏洞） | ❌ G0 发布硬阻断 | 2026-08-19：NuGet `SSH.NET 2025.1.0` High；npm production 49 项（2 Critical / 21 High / 22 Moderate / 4 Low），两类严格门均失败 | 取得依赖变更授权后升级/替换/移除，High/Critical=0，并复跑全量门禁 | **阻断** |
 | 9 | **ControlReading（taskType=6）全栈** | ✅ 已落地 2026-07-09 | 前端页 + task 模块 + 菜单/角色菜单 + 任务/对照文种子 + Start 注入内容 + Finish 允许 0 Trial | 运行库需补种菜单/任务/对照文 | 低 |
 | 10 | **Weekly/Feedback 周计划时点调度** | ✅ 已落地 2026-07-24 | `XyScaleScheduler` + `ParseFromJson(TimePointConfigJson)` 已接线 `ScaleTodo`/`SubmitScale`；周测可重复、阶段时点按训练周；项目 JSON 可覆盖默认矩阵 | 运营观察项目级 JSON 配置与手测周测节奏 | 低 |
 | 11 | **导出合规链剩余项** | ◐ 大部分落地 | 私有目录+鉴权下载+加密写盘+清理 Worker+`#` 水印（含 ProjectId/LockVersion/SHA256）已落地；CSV 再加密层可选 | 对外导出前人工验收水印行 | 低 |
@@ -3690,10 +3701,10 @@ erDiagram
 | 16 | **菜单 Permission 与 API 守卫双轨** | 权限治理 | `SysMenuSeedData` 的 `Permission` 与 Furion 动态 API **无编译期绑定**；`v-auth` 仅 UI 显隐（报告附录 C/G） | V0.5 权限治理专项；宜做守卫/菜单对照表或 codegen | 中 |
 | 17 | **C 端显式 `RequireStudentAccess`** | ✅ 已落地 | 类级 `[XyAuthorize(Student)]` + `ClientGateService.RequireStudentAccess`/`RequireSignedParticipant` 业务入口全覆盖 | 渗透测试抽检 | 低 |
 | 18 | **C 端报告页排行榜权限边界** | ✅ 已落地 | `GET /api/xinyi/client/ranking` + 前端 `clientApi.ranking`；同班/同项目匿名榜 | 手测学生报告页 | 低 |
-| 19 | **心忆专项 CI / E2E** | ◐ 工作区文件已生成 / 尚未纳管 / E2E 未闭环 | `.github/workflows/xinyi-ci.yml` 当前为未跟踪文件，配置事实存在但不能作为仓库已生效门禁；Live API / 浏览器角色矩阵仍无本轮证据 | 评审并纳入版本控制后首次实跑，再补 401/403、重复/并发提交、事务回滚与 Playwright 全角色冒烟 | 中 |
+| 19 | **心忆专项 CI / E2E** | ◐ CI 已跟踪 / E2E 未闭环 | `.github/workflows/xinyi-ci.yml` 已受 Git 跟踪，本地证明非安全门可通过且供应链门会拒绝；尚无目标托管分支 CI 运行、Live API 或浏览器角色矩阵证据 | 在依赖治理后运行托管 CI，再补 401/403、重复/并发提交、事务回滚与全角色浏览器冒烟 | 中 |
 | 20 | **全局前端错误边界** | ◐ 账号域解除 | 账号关联页面使用强类型 API、`el-form.validate` 与全局 Axios 拦截器，不再重复吞错；其他 `xinyi-*` 页面仍需逐域收敛 | 按页面族继续迁移，不做一次性全仓重写 | 低 |
 | 21 | **导出 Worker 可观测性（M7）** | ✅ 已落地 2026-07-24 | ExportJobWorker + CleanupWorker 均有 ILogger + 脱敏 Detail/MessageHash；清理后清空 FileUrl | 运维观察失败审计 | 低 |
-| 22 | **已有库种子补全** | ◐ 运维/数据（v2.7 手册已齐） | 补种流程/SQL 验收/手测清单已落 `docs/xinyi/ops/*`；**仍需在目标库人工执行** EnableInitSeed 重启 | 每次发版后在试点库执行手册 §1–2 | 低 |
+| 22 | **已有库种子补全** | ◐ 手册已安全化 / 数据操作未授权 | 补种、SQL 验收与手测清单已落 `docs/xinyi/ops/*`；仓库配置保持空连接串和初始化全关，当前未连接或写入目标库 | 取得独立数据库授权、备份与一次性安全配置后按手册执行并立即撤销权限 | 中（执行前） |
 
 ### 3.12.3 产品确认门（决定是否从保留项升级为 Sprint）
 
@@ -3714,7 +3725,7 @@ erDiagram
 | #1 `SchoolAppService` 大拆分 | **改用 `partial class` 按能力切文件**（零路由/端点/DI 变化，替代原"新增路由前缀"高风险方案）；`SchoolAppService` 906 行建议同法拆分 | 3.6B.2 方案 A、`BLUE.MD` 5.4.1 |
 | #3 训练引擎对象池 Zero Allocation | **v2.6 已接线键任务**；digit/spatial/control-reading 稳定性同构加固 | 3.6A.1.4 + 训练页 |
 | #6 数字倒背真人音频 | Web Audio `AudioBuffer` 精确播放通道已就位，可无缝切换真人素材（保留 TTS 回退） | 3.6A.1.2 |
-| #12 训练 Session 生命周期 / 自适应未接入 | **自适应难度已由后端 `session/start` 下发**；孤儿补偿、严格验签、Upload/Finish 原子状态闸门与幂等副作用已落代码，待精确 SDK 和数据库并发验收 | 3.6A.4 + 文末 v2.12 |
+| #12 训练 Session 生命周期 / 自适应未接入 | **自适应难度已由后端 `session/start` 下发**；孤儿补偿、严格验签、Upload/Finish 原子状态闸门与幂等副作用已落代码，待真实数据库并发验收 | 3.6A.4 + 历史 v2.12；当前门见 v2.17 |
 | #15 域函数未全面接线 | `XyAdaptiveEngine` + 情绪安全阀已接线至 `ClientAppService.Session`；`XyFeedbackGenerator` 待反馈产品化 | 3.6A.4 |
 | #19 心忆专项 CI / E2E | 新增 `XyHrvMetricsTests`/`XyTrialIntegrityTests`/`XyDifficultyRecommenderTests` 无人值守单测 + 权限/锁库集成守卫骨架 + `--filter` 运行命令 | 3.6A.5 |
 | （新增）HRV 接入 | **WEB 手工填入优先**（`XyHrvMetrics` 纯函数 + `xy_hrv_record` + `ResearchAppService.Hrv` + Vue 录入页）；设备直连 P3 延后 | 3.6A.3、`BLUE.MD` 10A |
@@ -3738,7 +3749,7 @@ erDiagram
 
 ----
 
-> 本文档为 `BLUE.MD` v2.2 的技术计划输出物（SDD：规范 → 计划 → 任务 → 实现）。全程严格遵循“HRV 手工优先、非诊断化文案、权限隔离、审计留痕、锁库写保护、种子幂等、不擅自升级依赖/改系统表/改端点”等约束；一切代码变更须经根目录 `global.json` 锁定的精确 SDK `10.0.302` 执行 `dotnet build -f net10.0` 与 3.6A.5 回归验证，无证据不声称成功。
+> 本文档为 `BLUE.MD` v2.6 与 `docs/plan/00~18` v1.2 的技术计划输出物（SDD：规范 → 计划 → 任务 → 实现）。全程严格遵循“HRV 手工优先、非诊断化文案、权限隔离、审计留痕、锁库写保护、种子幂等、不擅自升级依赖/改系统表/改端点”等约束；一切代码变更须经根目录 `global.json` 锁定的精确 SDK `10.0.303` 执行 `dotnet build -f net10.0` 与 3.6A.5 回归验证，无证据不声称成功。当前发布状态只认 [`docs/CURRENT-STATUS.md`](docs/CURRENT-STATUS.md)。
 
 
 
@@ -3755,7 +3766,9 @@ erDiagram
 > **仍依赖 ops 的闭环**：测试 PostgreSQL 可达性、运行库补种（知情同意模板/训练计划/EnableInitSeed）、Live 403（`XINYI_HTTP_IT=1`）；Docker/依赖 major 升级按 AGENTS 忽略或不擅自升级。
 > **正式运营口径（已被 v2.12 收紧）**：代码具备不等于可发布；只有精确构建/测试、运行库与浏览器证据全部闭合后才能给出 Go。
 
-### v2.12 训练闭环与工程门禁复核（2026-07-28）
+### v2.12 训练闭环与工程门禁复核（2026-07-28，历史快照）
+
+> 本节及后续按日期排列的旧验证表仅用于审计追溯；SDK、测试数字、依赖审计与发布判断已由文首 v2.17 覆盖。
 
 #### 本轮已落代码
 
@@ -3790,10 +3803,10 @@ erDiagram
 | PostgreSQL/Redis/Kafka/MinIO | 未执行 | 未建立本轮运行连接 |
 | 浏览器全角色 E2E / 并发重放 | 未执行 | 需后端门禁与测试库就绪后执行 |
 
-#### 正式发布剩余门（按顺序）
+#### 当时记录的正式发布剩余门（历史，按顺序）
 
 1. 评审并纳管工作区已有的 `docs/plan/00~18`、`global.json` 与专项 CI；在进入版本控制前，不得把它们当作已生效的发布资产。
-2. NuGet 当前已知漏洞审计已清零；保留 CI 持续审计，后续依赖升级继续走审批门。
+2. 当时快照曾记录 NuGet 告警清零；该结论已失效。2026-08-19 当前审计存在 `SSH.NET 2025.1.0` High，且 npm 生产依赖存在 2 Critical / 21 High，必须按现行硬门禁治理后重审。
 3. 在受控测试库执行迁移/种子只读核对与必要补种，验证锁库、HMAC 拒收审计、
    丢响应重放、并发 Upload/Finish、导出审批/下载/清理、个人数据请求。
 4. 运行学生/教师/科研/合规/运营/管理员浏览器矩阵和 401/403 越权矩阵，
@@ -3802,7 +3815,7 @@ erDiagram
 6. 经依赖变更审批后引入独立 Vue 类型检查门禁；当前仓库未安装 `vue-tsc`，已有 `tsc` 全量检查又被生成 API/插件目录的既有错误阻断，Vite 构建不能替代完整类型检查。
 7. 只有上述门禁全部通过，才将发布判定从 **No-Go** 改为 **Go**。
 
-### v2.13 无损 Int64 全模块前端边界与发布门校准（2026-07-29）
+### v2.13 无损 Int64 全模块前端边界与发布门校准（2026-07-29，历史快照）
 
 #### 本轮修复
 

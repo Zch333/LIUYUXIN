@@ -15,12 +15,14 @@ on:
   push:
     branches: [Zch333, master, main, develop]
     paths:
+      - "global.json"
       - "Admin.NET-v2/Admin.NET/**"
       - "Admin.NET-v2/Web/**"
       - ".github/workflows/xinyi-ci.yml"
   pull_request:
     branches: [Zch333, master, main, develop]
     paths:
+      - "global.json"
       - "Admin.NET-v2/Admin.NET/**"
       - "Admin.NET-v2/Web/**"
       - ".github/workflows/xinyi-ci.yml"
@@ -43,17 +45,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET SDK 10.0.302
+      - name: Setup .NET SDK 10.0.303
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.302"
+          dotnet-version: "10.0.303"
 
       - name: Verify exact SDK
         run: |
-          ver=$(dotnet --version)
-          echo "SDK=$ver"
-          test "$ver" = "10.0.302" || {
-            echo "Expected .NET SDK 10.0.302, got $ver"
+          backend_ver=$(dotnet --version)
+          root_ver=$(cd ../.. && dotnet --version)
+          echo "Backend SDK=$backend_ver"
+          echo "Root SDK=$root_ver"
+          test "$backend_ver" = "10.0.303" || {
+            echo "Expected backend .NET SDK 10.0.303, got $backend_ver"
+            exit 1
+          }
+          test "$root_ver" = "10.0.303" || {
+            echo "Expected root .NET SDK 10.0.303, got $root_ver"
             exit 1
           }
 
@@ -61,10 +69,10 @@ jobs:
         run: dotnet restore Admin.NET.sln
 
       - name: Build Application (net10.0)
-        run: dotnet build Admin.NET.Application/Admin.NET.Application.csproj -f net10.0 --no-restore -c Release
+        run: dotnet build Admin.NET.Application/Admin.NET.Application.csproj -f net10.0 --no-restore -c Release -p:WarningsAsErrors=NU1903%3BNU1904
 
       - name: Build Test project (net10.0)
-        run: dotnet build Admin.NET.Test/Admin.NET.Test.csproj -f net10.0 --no-restore -c Release
+        run: dotnet build Admin.NET.Test/Admin.NET.Test.csproj -f net10.0 --no-restore -c Release -p:WarningsAsErrors=NU1903%3BNU1904
 
       - name: Run XinYi Domain + Contract tests
         run: >
@@ -72,7 +80,7 @@ jobs:
           -f net10.0
           -c Release
           --no-build
-          --filter "FullyQualifiedName~Admin.NET.Test.XinYi.Domain|FullyQualifiedName~XyHttpForbiddenContractTests"
+          --filter "FullyQualifiedName~Admin.NET.Test.XinYi.Domain|FullyQualifiedName~XyHttpForbiddenContractTests|FullyQualifiedName~Admin.NET.Test.Core.Database"
           --logger "trx;LogFileName=xinyi-domain.trx"
           --results-directory ./TestResults
 
@@ -107,8 +115,14 @@ jobs:
       - name: Install deps
         run: pnpm install --frozen-lockfile
 
+      - name: Audit production dependencies
+        run: pnpm run audit:prod
+
       - name: ESLint (xinyi surfaces)
         run: pnpm exec eslint "src/api/xinyi/**/*.{ts,tsx,vue}" "src/views/xinyi-*/**/*.{ts,tsx,vue}" "src/training-engine/**/*.{ts,tsx,vue}" --max-warnings 0
+
+      - name: Prettier (xinyi first-party surfaces)
+        run: pnpm run format:check:xinyi
 
       - name: Type-check TypeScript
         run: pnpm run typecheck:xinyi

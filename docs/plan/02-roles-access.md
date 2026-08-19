@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 4、22。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；角色设计存在不等于真实 HTTP 越权矩阵已验收。
+
 ## 不变量
 
 - 角色准入由后端 `[XyAuthorize]` 执行，前端按钮隐藏不是授权证据。

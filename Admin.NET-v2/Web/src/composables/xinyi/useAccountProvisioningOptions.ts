@@ -13,8 +13,7 @@ export const useAccountProvisioningOptions = () => {
 		initData.value = await adminApi.accountFormInit();
 	};
 
-	const classesFor = (schoolId?: XinyiId | null): XinyiAccountOption[] =>
-		schoolId ? classes.value.filter((item) => sameLosslessXinyiId(item.parentId, schoolId)) : [];
+	const classesFor = (schoolId?: XinyiId | null): XinyiAccountOption[] => (schoolId ? classes.value.filter((item) => sameLosslessXinyiId(item.parentId, schoolId)) : []);
 
 	return { projects, schools, classes, systemReadiness, load, classesFor };
 };

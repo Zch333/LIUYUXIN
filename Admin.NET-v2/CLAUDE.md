@@ -1,10 +1,12 @@
 # CLAUDE.md
 
+> XinYi 当前工程与发布状态统一见 [`../docs/CURRENT-STATUS.md`](../docs/CURRENT-STATUS.md)：2026-08-19 为 **No-Go**。本文件提供执行约束，不替代供应链审计、运行验收或发布证据。
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview
 
-Admin.NET is a .NET-based universal permission management framework (通用权限开发框架). Backend: **Furion (.NET 10) + SqlSugarCore**. All backend build/run/test commands must use `C:\Program Files\dotnet\dotnet.exe` with the root `global.json` pinned .NET SDK **10.0.302** and target framework **net10.0** unless a user explicitly authorizes otherwise. Frontend: **Vue 3.5 + Vite 8 + Element Plus 2 + TypeScript 6 + Pinia**. Packager manager: **pnpm 11.x**, requires Node >= 22.
+Admin.NET is a .NET-based universal permission management framework (通用权限开发框架). Backend: **Furion (.NET 10) + SqlSugarCore**. All backend build/run/test commands must use `C:\Program Files\dotnet\dotnet.exe` with the root and backend `global.json` files pinned to .NET SDK **10.0.303** and target framework **net10.0** unless a user explicitly authorizes otherwise. Frontend: **Vue 3.5 + Vite 8 + Element Plus 2 + TypeScript 6 + Pinia**. Packager manager: **pnpm 11.x**, requires Node >= 22.
 
 ## Repository Structure
 
@@ -43,6 +45,9 @@ Admin.NET-v2/
 pnpm install                # Install dependencies (run first)
 pnpm run dev                # Start dev server (default port from .env VITE_PORT)
 pnpm run build              # Production build (terser minify, gzip, drop console)
+pnpm run typecheck:xinyi    # XinYi TypeScript gate
+pnpm run format:check:xinyi # Read-only XinYi first-party Prettier gate
+pnpm run audit:prod         # Official-registry production dependency gate
 pnpm run lint-fix           # ESLint --fix src/
 pnpm run format             # Prettier --write .
 pnpm run build-api          # Generate TS API service classes from C# controllers (Windows .bat)
@@ -61,9 +66,9 @@ Dev server proxies `/Upload` to `VITE_API_URL` (configured in `.env` / `.env.dev
 & 'C:\Program Files\dotnet\dotnet.exe' test Admin.NET\Admin.NET.Test\Admin.NET.Test.csproj
 ```
 
-If `--version` is not exactly `10.0.302`, stop and report the SDK mismatch. Do not validate backend work with SDK `8.0.423`, `6.0.428`, or any other installed SDK.
+If `--version` is not exactly `10.0.303`, stop and report the SDK mismatch. Do not validate backend work with SDK `10.0.302`, `8.0.423`, `6.0.428`, or any other installed SDK.
 
-The project auto-generates database schema and seed data on first run. Edit `appsettings.json` to change the database provider.
+Shipped configuration must not auto-generate schemas or seed data. `Database.json` keeps connection strings empty, `AllowDangerousInitialization=false`, and every initialization flag disabled; use an approved secure configuration source and migration window for runtime provisioning.
 
 ## Architecture Notes
 
@@ -107,7 +112,7 @@ To guide AI coding agents toward utilizing modern backend features, follow these
 
 ### 1. Framework & SDK Constraints
 - **Primary Framework**: Target `net10.0` for new backend features.
-- **SDK Verification**: Ensure build/test commands execute under .NET SDK `10.0.302`.
+- **SDK Verification**: Ensure build/test commands execute under .NET SDK `10.0.303`.
 - **Language Version**: Do not set `LangVersion=latest` in project files. Prefer omitting `<LangVersion>` entirely and let the SDK select the C# version from the target framework. Only add an explicit conditional `<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'"><LangVersion>14.0</LangVersion></PropertyGroup>` when there is a proven build reason.
 
 ### 2. Recommended C# Syntax

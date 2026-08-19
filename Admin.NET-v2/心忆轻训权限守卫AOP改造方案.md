@@ -1,6 +1,7 @@
 # 心忆轻训 XyAccessGuard AOP 改造方案
 
-> **状态**：实现方案文档，未执行任何代码修改。  
+> **状态**：历史实现方案文档；“未执行任何代码修改”只描述成文当时，不代表当前实现状态。是否已落地必须以当前代码、测试和 `xinyi_implementation_plan.md` v2.17 为准。
+> **发布边界**：本方案不构成权限运行验收；当前正式发布为 **No-Go**，见 [`../docs/CURRENT-STATUS.md`](../docs/CURRENT-STATUS.md)。
 > **依据**：`BLUE.MD` 要求“沿着 Admin.NET 已有的 Furion + ASP.NET Core DI + Filter/Middleware/Attribute 体系使用 IoC 与 AOP，IoC 管依赖，AOP 管横切，业务规则必须显式可读”。  
 > **目标**：将 `XyAccessGuard` 从“每个方法手写调用”改为“Attribute 自动拦截”，保留角色策略集中管理，数据范围校验继续显式。
 

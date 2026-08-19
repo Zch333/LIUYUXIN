@@ -1,13 +1,7 @@
 <template>
 	<ClientLayout>
 		<XinyiSection title="个人数据管理" subtitle="提交个人数据导出、去标识化删除或退出研究申请。申请将进入合规审核流程。">
-			<el-alert
-				title="导出文件生成后仅在页面显示的有效期内可下载；过期后需要重新提交导出申请。"
-				type="info"
-				:closable="false"
-				show-icon
-				class="xy-data-alert"
-			/>
+			<el-alert title="导出文件生成后仅在页面显示的有效期内可下载；过期后需要重新提交导出申请。" type="info" :closable="false" show-icon class="xy-data-alert" />
 			<el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="xy-data-form">
 				<el-form-item label="申请类型" prop="requestType">
 					<el-select v-model="form.requestType" style="width: 100%">
@@ -17,24 +11,10 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item label="申请原因" prop="reason">
-					<el-input
-						v-model="form.reason"
-						type="textarea"
-						:rows="4"
-						maxlength="512"
-						show-word-limit
-						placeholder="请说明申请原因（至少 5 个字）"
-					/>
+					<el-input v-model="form.reason" type="textarea" :rows="4" maxlength="512" show-word-limit placeholder="请说明申请原因（至少 5 个字）" />
 				</el-form-item>
 				<el-form-item>
-					<el-button
-						v-auth="'xinyi:client:data-request'"
-						type="primary"
-						:loading="submitting"
-						@click="submit"
-					>
-						提交申请
-					</el-button>
+					<el-button v-auth="'xinyi:client:data-request'" type="primary" :loading="submitting" @click="submit"> 提交申请 </el-button>
 				</el-form-item>
 			</el-form>
 		</XinyiSection>
@@ -85,15 +65,7 @@
 				</el-table-column>
 				<el-table-column label="操作" width="120" fixed="right">
 					<template #default="{ row }">
-						<el-button
-							v-if="row.requestType === 1"
-							v-auth="'xinyi:client:data-request'"
-							link
-							type="primary"
-							:disabled="!row.canDownload"
-							:loading="downloadingId === row.id"
-							@click="download(row)"
-						>
+						<el-button v-if="row.requestType === 1" v-auth="'xinyi:client:data-request'" link type="primary" :disabled="!row.canDownload" :loading="downloadingId === row.id" @click="download(row)">
 							下载
 						</el-button>
 						<span v-else>-</span>
@@ -139,18 +111,14 @@ const load = async () => {
 
 const confirmSensitiveRequest = async () => {
 	if (form.requestType === 2) {
-		await ElMessageBox.confirm(
-			'审批通过后，系统将撤回与您身份直接绑定的信息并停用账号。该操作不能通过页面撤销。',
-			'确认提交删除申请',
-			{ type: 'warning', confirmButtonText: '继续提交', cancelButtonText: '取消' }
-		);
+		await ElMessageBox.confirm('审批通过后，系统将撤回与您身份直接绑定的信息并停用账号。该操作不能通过页面撤销。', '确认提交删除申请', {
+			type: 'warning',
+			confirmButtonText: '继续提交',
+			cancelButtonText: '取消',
+		});
 	}
 	if (form.requestType === 3) {
-		await ElMessageBox.confirm(
-			'审批通过后，您的研究参与状态将变更为已退出，个人训练计划将停用。',
-			'确认提交退出申请',
-			{ type: 'warning', confirmButtonText: '继续提交', cancelButtonText: '取消' }
-		);
+		await ElMessageBox.confirm('审批通过后，您的研究参与状态将变更为已退出，个人训练计划将停用。', '确认提交退出申请', { type: 'warning', confirmButtonText: '继续提交', cancelButtonText: '取消' });
 	}
 };
 

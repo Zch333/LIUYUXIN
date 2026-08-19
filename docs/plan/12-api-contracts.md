@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 21。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；静态路由和 DTO 契约不能替代 Live 401/403/200 证据。
+
 ## 不变量
 
 - 保持既有路由、HTTP 方法、分页和响应 JSON；不兼容变化需要版本化与迁移窗口。

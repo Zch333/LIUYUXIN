@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 17、10B。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；随机化、锁库和导出必须以真实 PostgreSQL 与并发证据验收。
+
 ## 不变量
 
 - 项目成员、PI、分析员和 Demo 的数据权限分离。

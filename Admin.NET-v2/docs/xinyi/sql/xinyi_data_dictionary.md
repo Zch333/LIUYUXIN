@@ -1,6 +1,7 @@
 # 心忆轻训数据字典
 
-> 本字典覆盖 `xinyi_postgresql_schema.sql` 中 40 张业务表。敏感字段默认不在列表页明文展示，导出必须走审批。
+> 本字典覆盖 `xinyi_postgresql_schema.sql` 中 41 张业务表。敏感字段默认不在列表页明文展示，导出必须走审批。
+> **校验边界（2026-08-19）**：这是设计映射，不证明目标库 schema 已同步；迁移前必须对当前实体、DDL 与真实库做 drift 核对。当前状态见 [`docs/CURRENT-STATUS.md`](../../../../docs/CURRENT-STATUS.md)。
 
 ## 表清单
 
@@ -12,6 +13,7 @@
 | xy_project | 科研项目 | 研究项目 | RCT 项目配置 | 项目成员按角色授权 |
 | xy_project_member | 科研项目 | 项目成员 | 项目访问边界 | 决定研究人员可见范围 |
 | xy_participant | 被试档案 | 被试档案 | 学生账号与研究身份 | 被试编号、学校班级、风险等级敏感，默认脱敏 |
+| xy_hrv_record | HRV 子研究 | HRV 生理记录 | WEB 手工录入 RR 间期与派生指标，追加型留痕 | RR 序列、设备、采集时间和操作者均为敏感科研数据，只限授权项目成员并走审批导出 |
 | xy_account_batch | 账号分配 | 账号批次 | 后台统一建号 | 初始密码不得明文持久展示 |
 | xy_consent_template | 知情同意 | 知情同意模板 | 模板版本化 | 修改保留旧版本 |
 | xy_consent_record | 知情同意 | 知情同意记录 | 签署留痕 | 签名哈希、签署时间为合规证据 |
@@ -52,6 +54,6 @@
 - 学生只能访问自己的 `participant_id` 关联数据。
 - 教师只能访问授权学校、年级、班级范围内的汇总数据，默认不能查看敏感量表明细。
 - 数据分析员默认使用脱敏数据；导出必须走审批。
-- `xy_training_trial`、`xy_training_quality_event`、`xy_export_download_log`、`xy_audit_event` 不做软删除。
+- `xy_training_trial`、`xy_training_quality_event`、`xy_hrv_record`、`xy_export_download_log`、`xy_audit_event` 不做软删除；HRV 记录为追加型科研证据。
 - 数据锁库后，原始训练 Trial、测评答案、随机分组记录不可直接修改；解锁或修正必须形成审计事件。
 - 学生端反馈必须包含"仅用于训练反馈和研究观察，不构成医学诊断"的语义。

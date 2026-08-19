@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 13、24、10B.7-H。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；积分规则单测不能替代真实流水、幂等和恢复验证。
+
 ## 不变量
 
 - 星尘奖励与衰减在一次 `TrainingRewardDecision` 中确定。

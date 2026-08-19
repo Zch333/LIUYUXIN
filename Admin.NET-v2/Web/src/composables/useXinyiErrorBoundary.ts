@@ -11,10 +11,7 @@ export const useXinyiErrorBoundary = (scope = 'xinyi') => {
 	const busy = ref(false);
 
 	const report = (error: unknown, fallback = '操作失败，请稍后重试') => {
-		const msg =
-			error && typeof error === 'object' && 'message' in error && typeof (error as { message: unknown }).message === 'string'
-				? (error as { message: string }).message
-				: fallback;
+		const msg = error && typeof error === 'object' && 'message' in error && typeof (error as { message: unknown }).message === 'string' ? (error as { message: string }).message : fallback;
 		lastError.value = msg;
 		// 拦截器已弹窗的业务异常避免重复；仅本地失败兜底
 		if (!(error && typeof error === 'object' && 'isAxiosError' in error)) {

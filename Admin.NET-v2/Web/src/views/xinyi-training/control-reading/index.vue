@@ -4,12 +4,7 @@
 			v-if="stage === 'intro'"
 			title="阅读说明"
 			intro="请认真阅读下方短文。系统会记录阅读时长与完成打卡，不进行对错评分。"
-			:steps="[
-				'进入后全文呈现，请保持当前页面。',
-				`建议阅读不少于 ${taskConfig.minReadSeconds} 秒。`,
-				'滚动至文末后，点击「我已认真阅读」完成。',
-				'本任务用于对照流程，结果仅作完成标记。',
-			]"
+			:steps="['进入后全文呈现，请保持当前页面。', `建议阅读不少于 ${taskConfig.minReadSeconds} 秒。`, '滚动至文末后，点击「我已认真阅读」完成。', '本任务用于对照流程，结果仅作完成标记。']"
 			:notices="['阅读内容与训练任务负荷量匹配，但不构成认知干预。']"
 			practice-text="预览模式"
 			@start="start"
@@ -24,17 +19,9 @@
 				<span>已读 {{ elapsedSec }} 秒 / 建议 {{ taskConfig.minReadSeconds }} 秒</span>
 				<span>滚动深度 {{ Math.round(scrollDepth * 100) }}%</span>
 			</div>
-			<el-button type="primary" :disabled="!canComplete || submitting" :loading="submitting" @click="complete">
-				我已认真阅读
-			</el-button>
+			<el-button type="primary" :disabled="!canComplete || submitting" :loading="submitting" @click="complete"> 我已认真阅读 </el-button>
 		</div>
-		<FeedbackPanel
-			v-else
-			:total="1"
-			:correct="1"
-			:average-reaction-time="summaryDurationMs"
-			@done="router.push('/xinyi/client/today')"
-		/>
+		<FeedbackPanel v-else :total="1" :correct="1" :average-reaction-time="summaryDurationMs" @done="router.push('/xinyi/client/today')" />
 	</TrainingShell>
 </template>
 
@@ -48,17 +35,9 @@ import InstructionPanel from '/@/training-engine/components/InstructionPanel.vue
 import FeedbackPanel from '/@/training-engine/components/FeedbackPanel.vue';
 import { now } from '/@/training-engine/core/clock';
 import { createQualityState, snapshotQuality } from '/@/training-engine/core/quality-control';
-import {
-	computeScrollDepth,
-	resolveControlReadingParams,
-} from '/@/training-engine/tasks/control-reading';
+import { computeScrollDepth, resolveControlReadingParams } from '/@/training-engine/tasks/control-reading';
 import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import {
-	finishTrainingSession,
-	parseTaskParams,
-	startTrainingSession,
-	type TrainingSessionContext,
-} from '/@/training-engine/runtime/session';
+import { finishTrainingSession, parseTaskParams, startTrainingSession, type TrainingSessionContext } from '/@/training-engine/runtime/session';
 
 const router = useRouter();
 const route = useRoute();
@@ -90,9 +69,7 @@ const paragraphs = computed(() =>
 		.filter(Boolean)
 );
 
-const canComplete = computed(
-	() => elapsedSec.value >= (taskConfig.value.minReadSeconds || 0) || scrollDepth.value >= 0.95
-);
+const canComplete = computed(() => elapsedSec.value >= (taskConfig.value.minReadSeconds || 0) || scrollDepth.value >= 0.95);
 
 const routeTaskId = () => route.query.taskId ?? 0;
 

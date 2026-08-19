@@ -1,5 +1,7 @@
 # <a href="https://gitee.com/lyt-top/vue-next-admin" target="_blank">vue-next-admin 更新日志</a>
 
+> **文档定位**：这是上游 vue-next-admin 的历史更新日志，不是 XinYi 版本日志、依赖审计或发布记录。当前工程状态见 [`../../docs/CURRENT-STATUS.md`](../../docs/CURRENT-STATUS.md)。
+
 🎉🎉🔥 `vue-next-admin` 基于 vue3.x 、Typescript、vite、Element plus 等，适配手机、平板、pc 的后台开源免费模板库（vue2.x 请切换 vue-prev-admin 分支）
 
 ## 2.4.33

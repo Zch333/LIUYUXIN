@@ -1,9 +1,14 @@
 # 心忆轻训战术规范索引
 
-> 版本：v1.0  
-> 最后更新：2026-08-10  
-> 上游规范：`BLUE.MD` v2.4  
+> 版本：v1.2
+>
+> 最后更新：2026-08-19
+>
+> 上游规范：`BLUE.MD` v2.6
+>
 > 发布状态：No-Go，直到 `18-deployment-operations.md` 的全部运行门通过。
+
+当前构建、测试、供应链审计与未覆盖项统一见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；本目录只定义战术不变量和验收要求。
 
 ## 文档地图
 
@@ -34,8 +39,11 @@
 
 ## 当前事实
 
-- SDK 基线为 .NET `10.0.302`；Node 为 `24.14.1`。
-- 当前本机 pnpm 为 `10.33.2`，与声明的 `11.5.0` 不一致，不能作为严格发布证据。
-- 2026-08-10 隔离构建为 0 error、790 warnings；XinYi 测试 495 passed、3 skipped。
+- SDK 基线经用户授权调整为 .NET `10.0.303`，根目录与后端子目录必须精确一致；Node 为 `24.14.1`。
+- 在 `Admin.NET-v2/Web` 工作目录使用项目规定的绝对路径时，pnpm 精确解析为 `11.5.0`；Node 为 `24.14.1`，与声明工具链一致。
+- 2026-08-19 已在根目录与后端子目录分别确认 SDK `10.0.303`；`net10.0` 全解决方案构建 0 error，XinYi 测试 506 passed / 3 Live skipped，数据库启动与配置安全测试 6 passed。
+- 前端 Node `24.14.1` / pnpm `11.5.0` 下，XinYi TypeScript、ESLint、作用域 Prettier、138 个 API 键完整性检查及生产构建通过；作用域 Prettier 已固化进专项 CI。
+- 数据模型静态对账已确认 DDL、数据字典、实体映射与活动实体均为 41 项且集合一致；20 个枚举的 96 个数值对与代码一致。该结果不替代真实库 schema drift 验证。
+- 2026-08-10 的 SDK `10.0.302` 隔离构建与测试仅保留为历史证据，禁止沿用为当前结果。
 - 数据库连接串必须由安全配置源注入，schema/seed 初始化默认关闭。
-- 共享数据库、Redis、Kafka、MinIO、真实浏览器和三项 Live 权限测试尚未完成，因此保持 No-Go。
+- NuGet 官方漏洞审计确认 `Admin.NET.Core` 直接依赖 `SSH.NET 2025.1.0` 存在 High 漏洞；npm 官方生产依赖审计发现 49 项（2 critical / 21 high / 22 moderate / 4 low），其中 `vue-plugin-hiprint → jspdf` 命中 2 项 critical。High/Critical 必须阻断专项 CI；共享数据库、Redis、Kafka、MinIO、真实浏览器和三项 Live 权限测试也尚未完成，因此保持 No-Go。

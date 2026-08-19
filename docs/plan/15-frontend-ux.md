@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 7、14。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；生产构建通过不等于全角色浏览器体验和可访问性已验收。
+
 ## 不变量
 
 - Vue 3 + Element Plus + Pinia，使用 `/@/` 别名并匹配现有风格。

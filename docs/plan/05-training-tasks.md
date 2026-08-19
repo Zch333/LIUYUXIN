@@ -2,6 +2,8 @@
 
 上游：`BLUE.MD` 11、10B。
 
+> 当前工程状态见 [`../CURRENT-STATUS.md`](../CURRENT-STATUS.md)；任务实现状态与运行验收状态必须分开记录。
+
 ## 不变量
 
 - N-back、Stroop、空间广度、数字倒背、情绪日志及已批准扩展共享统一 Trial 上报协议。
