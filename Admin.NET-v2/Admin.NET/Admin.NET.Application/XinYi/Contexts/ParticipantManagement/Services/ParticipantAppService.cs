@@ -208,7 +208,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
 
             // 调用 Admin.NET 核心服务重置密码，返回新生成的明文密码
             var password = await _sysUserService.ResetPwd(new ResetPwdUserInput { Id = participant.UserId });
-            outputs.Add(ToProvisionOutput(participant, user, password, "PasswordReset"));
+            outputs.Add(StudentAccountProvisioningService.ToProvisionOutput(0, user.Account, user.RealName, participant.UserId, participant, password, "PasswordReset"));
 
             // 写入单条密码重置审计
             await _auditWriter.WriteAsync(_userManager.UserId, "AccountResetPassword", participant.Id, participant.ProjectId, $"重置学生密码：{user.Account}/{participant.ParticipantNo}");
@@ -412,22 +412,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         }
     }
 
-    /// <summary>
-    /// 创建开通输出凭证的映射模型。
-    /// </summary>
-    private static XyAccountProvisionOutput ToProvisionOutput(XyParticipant participant, SysUser user, string initialPassword, string status)
-    {
-        return new XyAccountProvisionOutput
-        {
-            Account = user.Account,
-            RealName = user.RealName,
-            UserId = participant.UserId,
-            ParticipantId = participant.Id,
-            ParticipantNo = participant.ParticipantNo,
-            InitialPassword = initialPassword,
-            Status = status
-        };
-    }
+
 
 
 }

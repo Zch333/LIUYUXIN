@@ -294,7 +294,7 @@ public sealed class StudentAccountProvisioningService : ITransient
         if (!decision.CanProvision) throw Oops.Oh(decision.Issues[0].Message);
     }
 
-    private static XyAccountProvisionOutput ToProvisionOutput(
+    internal static XyAccountProvisionOutput ToProvisionOutput(
         int rowNo,
         string account,
         string realName,

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Admin.NET.Core.Service;
 using Furion.FriendlyException;
 using Mapster;
 using SqlSugar;
@@ -17,7 +16,6 @@ public sealed class ClientSessionService : ITransient
     private readonly ClientTrainingPlanResolver _planResolver;
     private readonly UserManager _userManager;
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
-    private readonly SqlSugarRepository<XyClass> _classRep;
     private readonly SqlSugarRepository<XyTrainingTask> _taskRep;
     private readonly SqlSugarRepository<XyTrainingSession> _sessionRep;
     private readonly SqlSugarRepository<XyTrainingTrial> _trialRep;
@@ -27,7 +25,7 @@ public sealed class ClientSessionService : ITransient
     private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
     private readonly SqlSugarRepository<XyRiskAlert> _riskAlertRep;
     private readonly SqlSugarRepository<XyNotification> _notificationRep;
-    private readonly SysMessageService _messageService;
+    private readonly ClientRiskAlertPublisher _riskAlertPublisher;
     /// <summary>Session 一次性 HMAC 令牌缓存。</summary>
     private readonly SysCacheService _sysCacheService;
     private readonly SqlSugarRepository<XyControlContent> _controlContentRep;
@@ -37,7 +35,6 @@ public sealed class ClientSessionService : ITransient
         ClientTrainingPlanResolver planResolver,
         UserManager userManager,
         SqlSugarRepository<XyParticipant> participantRep,
-        SqlSugarRepository<XyClass> classRep,
         SqlSugarRepository<XyTrainingTask> taskRep,
         SqlSugarRepository<XyTrainingSession> sessionRep,
         SqlSugarRepository<XyTrainingTrial> trialRep,
@@ -47,7 +44,7 @@ public sealed class ClientSessionService : ITransient
         SqlSugarRepository<XyAuditEvent> auditRep,
         SqlSugarRepository<XyRiskAlert> riskAlertRep,
         SqlSugarRepository<XyNotification> notificationRep,
-        SysMessageService messageService,
+        ClientRiskAlertPublisher riskAlertPublisher,
         SysCacheService sysCacheService,
         SqlSugarRepository<XyControlContent> controlContentRep)
     {
@@ -55,7 +52,6 @@ public sealed class ClientSessionService : ITransient
         _planResolver = planResolver;
         _userManager = userManager;
         _participantRep = participantRep;
-        _classRep = classRep;
         _taskRep = taskRep;
         _sessionRep = sessionRep;
         _trialRep = trialRep;
@@ -65,7 +61,7 @@ public sealed class ClientSessionService : ITransient
         _auditRep = auditRep;
         _riskAlertRep = riskAlertRep;
         _notificationRep = notificationRep;
-        _messageService = messageService;
+        _riskAlertPublisher = riskAlertPublisher;
         _sysCacheService = sysCacheService;
         _controlContentRep = controlContentRep;
     }
@@ -644,7 +640,7 @@ public sealed class ClientSessionService : ITransient
             EventTime = DateTime.Now
         });
 
-        await PublishRiskAlert(participant, alert);
+        await _riskAlertPublisher.PublishAsync(participant, alert);
     }
 
     // ---- G1/G3 接线辅助：Session 令牌、难度推荐、压力序列、对照阅读参数 ----
@@ -956,39 +952,4 @@ public sealed class ClientSessionService : ITransient
         }
     }
 
-    private async Task PublishRiskAlert(XyParticipant participant, XyRiskAlert alert)
-    {
-        // 收件人收敛：仅班主任/导师，无人可通知时静默跳过
-        var xyClass = await _classRep.GetByIdAsync(participant.ClassId);
-        var teacherUserIds = new[] { xyClass?.TeacherUserId, xyClass?.AdvisorUserId }
-            .Where(u => u.HasValue && u.Value > 0)
-            .Select(u => u!.Value)
-            .Distinct()
-            .ToList();
-        if (teacherUserIds.Count == 0) return;
-
-        // 脱敏红线：通知内容只用脱敏编号，不出现学生实名
-        var title = alert.RiskLevel >= XyRiskLevelEnum.Red ? "心忆轻训红色风险预警" : "心忆轻训风险预警";
-        var content = $"被试 {XyDataMasker.MaskCode(participant.ParticipantNo)} 触发{alert.RiskLevel}预警，请及时进入教师端处理。";
-
-        await _notificationRep.InsertRangeAsync(teacherUserIds.Select(userId => new XyNotification
-        {
-            UserId = userId,
-            Title = title,
-            Content = content,
-            IsRead = false
-        }).ToList());
-
-        // 双通道送达：站内通知 + 系统消息，保证教师在驾驶舱与消息中心均可见
-        await _messageService.SendUsers(new MessageInput
-        {
-            UserIds = teacherUserIds,
-            Title = title,
-            MessageType = alert.RiskLevel >= XyRiskLevelEnum.Red ? MessageTypeEnum.Error : MessageTypeEnum.Warning,
-            Message = content,
-            SendUserId = _userManager.UserId.ToString(),
-            SendUserName = "心忆轻训",
-            SendTime = DateTime.Now
-        });
-    }
 }
