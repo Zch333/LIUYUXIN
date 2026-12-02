@@ -58,6 +58,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
     /// <summary>RCT 实验组别定义仓储</summary>
     private readonly SqlSugarRepository<XyRctGroup> _groupRep;
+    /// <summary>主动对照组阅读内容仓储</summary>
+    private readonly SqlSugarRepository<XyControlContent> _controlContentRep;
     /// <summary>随机分组日志记录仓储</summary>
     private readonly SqlSugarRepository<XyRandomizationRecord> _randomRep;
     /// <summary>训练会话记录仓储</summary>
@@ -94,6 +96,7 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<SysUser> sysUserRep,
         SqlSugarRepository<XyParticipant> participantRep,
         SqlSugarRepository<XyRctGroup> groupRep,
+        SqlSugarRepository<XyControlContent> controlContentRep,
         SqlSugarRepository<XyRandomizationRecord> randomRep,
         SqlSugarRepository<XyTrainingSession> sessionRep,
         SqlSugarRepository<XyTrainingTrial> trialRep,
@@ -113,6 +116,7 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         _sysUserRep = sysUserRep;
         _participantRep = participantRep;
         _groupRep = groupRep;
+        _controlContentRep = controlContentRep;
         _randomRep = randomRep;
         _sessionRep = sessionRep;
         _trialRep = trialRep;

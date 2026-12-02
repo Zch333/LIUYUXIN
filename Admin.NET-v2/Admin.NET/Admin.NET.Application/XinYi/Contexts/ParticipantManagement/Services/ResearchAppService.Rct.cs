@@ -356,4 +356,70 @@ public partial class ResearchAppService
             }).ToList()
         };
     }
+
+    /// <summary>
+    /// 科研端分页查询主动对照组阅读内容（仅限已授权研究项目）。
+    /// </summary>
+    [HttpPost("content/page"), DisplayName("心忆轻训科研对照内容分页")]
+    [XyAuthorize(XyRole.Research)]
+    public async Task<SqlSugarPagedList<XyControlContentOutput>> ControlContentPage(XyPageInput input)
+    {
+        var projectIds = await GetAuthorizedProjectIds();
+        if (input.ProjectId.HasValue)
+            await EnsureResearchProjectAccess(input.ProjectId.Value);
+
+        return await _controlContentRep.AsQueryable()
+            .WhereIF(projectIds != null, u => projectIds.Contains(u.ProjectId))
+            .WhereIF(input.ProjectId.HasValue, u => u.ProjectId == input.ProjectId)
+            .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Title.Contains(input.Keyword) || u.Content.Contains(input.Keyword))
+            .OrderByDescending(u => u.CreateTime)
+            .Select(u => new XyControlContentOutput
+            {
+                Id = u.Id,
+                ProjectId = u.ProjectId,
+                Title = u.Title,
+                Content = u.Content,
+                IsEnabled = u.IsEnabled,
+                CreateTime = u.CreateTime
+            })
+            .ToPagedListAsync(input.Page, input.PageSize);
+    }
+
+    /// <summary>
+    /// 科研管理员保存或更新主动对照组阅读内容（校验项目权限并写审计日志）。
+    /// </summary>
+    [HttpPost("content"), DisplayName("心忆轻训科研保存对照内容")]
+    [XyAuthorize(XyRole.ResearchManager)]
+    public async Task<long> SaveControlContent(XyControlContentInput input)
+    {
+        if (input.ProjectId <= 0) throw Oops.Oh("项目不能为空");
+        await EnsureResearchProjectAccess(input.ProjectId);
+        if (string.IsNullOrWhiteSpace(input.Title) || string.IsNullOrWhiteSpace(input.Content))
+            throw Oops.Oh("标题和内容不能为空");
+
+        if (input.Id > 0)
+        {
+            var existing = await _controlContentRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("对照内容不存在");
+            await EnsureResearchProjectAccess(existing.ProjectId);
+            existing.ProjectId = input.ProjectId;
+            existing.Title = input.Title;
+            existing.Content = input.Content;
+            existing.IsEnabled = input.IsEnabled;
+            await _controlContentRep.AsUpdateable(existing)
+                .UpdateColumns(u => new { u.ProjectId, u.Title, u.Content, u.IsEnabled })
+                .ExecuteCommandAsync();
+            await WriteAudit("ResearchControlContentSave", input.ProjectId, $"更新对照内容：{input.Title}");
+            return input.Id;
+        }
+
+        var newEntity = await _controlContentRep.AsInsertable(new XyControlContent
+        {
+            ProjectId = input.ProjectId,
+            Title = input.Title,
+            Content = input.Content,
+            IsEnabled = input.IsEnabled
+        }).ExecuteReturnEntityAsync();
+        await WriteAudit("ResearchControlContentSave", input.ProjectId, $"新增对照内容：{input.Title}");
+        return newEntity.Id;
+    }
 }

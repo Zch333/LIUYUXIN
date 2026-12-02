@@ -18,6 +18,7 @@ on:
       - "Admin.NET-v2/Admin.NET/**"
       - "Admin.NET-v2/Web/**"
       - "scripts/check-xinyi-architecture.mjs"
+      - "scripts/simulate-xinyi-e2e.mjs"
       - ".github/workflows/xinyi-ci.yml"
   pull_request:
     branches: [Zch333, master, main, develop]
@@ -52,6 +53,9 @@ jobs:
 
       - name: Run XinYi API Keys Guard
         run: node Admin.NET-v2/Web/scripts/check-xinyi-api-keys.mjs
+
+      - name: Run XinYi Full-Role E2E Simulation
+        run: node scripts/simulate-xinyi-e2e.mjs
 
   backend-domain:
     name: Backend Domain + Contract Tests
