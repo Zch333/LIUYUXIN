@@ -4,7 +4,6 @@ using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
 using Mapster;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Admin.NET.Application;
@@ -73,8 +72,6 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyDataLock> _lockRep;
     /// <summary>数据导出申请工作单仓储</summary>
     private readonly SqlSugarRepository<XyExportJob> _exportRep;
-    /// <summary>导出下载审计日志仓储</summary>
-    private readonly SqlSugarRepository<XyExportDownloadLog> _downloadLogRep;
     /// <summary>审计日志仓储</summary>
     private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
     /// <summary>HRV 生理记录仓储</summary>
@@ -85,10 +82,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyConsentRecord> _consentRecordRep;
     /// <summary>权限守卫安全组件，提供用户角色和访问控制判定</summary>
     private readonly XyAccessGuard _accessGuard;
-    /// <summary>DI 作用域工厂：下载审计终态在 Action 返回后由追踪流独立作用域回写（P0-2）</summary>
-    private readonly IServiceScopeFactory _scopeFactory;
-    /// <summary>日志组件</summary>
-    private readonly ILogger<ResearchAppService> _logger;
+    /// <summary>导出文件受控下载权威服务</summary>
+    private readonly XyExportDownloadService _exportDownloadService;
 
     /// <summary>
     /// 构造函数 —— 装配各项仓储与守卫依赖，由 Furion DI 注入。
@@ -106,14 +101,12 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyScaleAnswer> scaleAnswerRep,
         SqlSugarRepository<XyDataLock> lockRep,
         SqlSugarRepository<XyExportJob> exportRep,
-        SqlSugarRepository<XyExportDownloadLog> downloadLogRep,
         SqlSugarRepository<XyAuditEvent> auditRep,
         SqlSugarRepository<XyHrvRecord> hrvRep,
         SqlSugarRepository<XyConsentTemplate> consentTemplateRep,
         SqlSugarRepository<XyConsentRecord> consentRecordRep,
         XyAccessGuard accessGuard,
-        IServiceScopeFactory scopeFactory,
-        ILogger<ResearchAppService> logger)
+        XyExportDownloadService exportDownloadService)
     {
         _projectRep = projectRep;
         _projectMemberRep = projectMemberRep;
@@ -127,14 +120,12 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         _scaleAnswerRep = scaleAnswerRep;
         _lockRep = lockRep;
         _exportRep = exportRep;
-        _downloadLogRep = downloadLogRep;
         _auditRep = auditRep;
         _hrvRep = hrvRep;
         _consentTemplateRep = consentTemplateRep;
         _consentRecordRep = consentRecordRep;
         _accessGuard = accessGuard;
-        _scopeFactory = scopeFactory;
-        _logger = logger;
+        _exportDownloadService = exportDownloadService;
     }
 
     // ---- 以下为跨能力共享方法 ----
