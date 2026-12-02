@@ -17,12 +17,14 @@ on:
     paths:
       - "Admin.NET-v2/Admin.NET/**"
       - "Admin.NET-v2/Web/**"
+      - "scripts/check-xinyi-architecture.mjs"
       - ".github/workflows/xinyi-ci.yml"
   pull_request:
     branches: [Zch333, master, main, develop]
     paths:
       - "Admin.NET-v2/Admin.NET/**"
       - "Admin.NET-v2/Web/**"
+      - "scripts/check-xinyi-architecture.mjs"
       - ".github/workflows/xinyi-ci.yml"
   workflow_dispatch:
 
@@ -33,6 +35,24 @@ env:
   XINYI_HTTP_IT: "0"
 
 jobs:
+  architecture-guard:
+    name: Architecture & API Boundary Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24.14.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.14.1"
+
+      - name: Run XinYi Architecture Guard
+        run: node scripts/check-xinyi-architecture.mjs
+
+      - name: Run XinYi API Keys Guard
+        run: node Admin.NET-v2/Web/scripts/check-xinyi-api-keys.mjs
+
   backend-domain:
     name: Backend Domain + Contract Tests
     runs-on: ubuntu-latest
