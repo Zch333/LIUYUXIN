@@ -1,5 +1,6 @@
 <template>
-	<XinyiSection title="对照组内容" subtitle="维护主动对照组训练内容。">
+	<ResearchLayout>
+		<XinyiSection title="对照组内容" subtitle="维护主动对照组训练内容。">
 		<template #actions>
 			<el-button v-auth="'xinyi:research:rct'" type="primary" icon="ele-Plus" @click="open">新增</el-button>
 		</template>
@@ -17,13 +18,15 @@
 			</el-form>
 			<template #footer><el-button v-auth="'xinyi:research:rct'" type="primary" @click="save">保存</el-button></template>
 		</el-dialog>
-	</XinyiSection>
+		</XinyiSection>
+	</ResearchLayout>
 </template>
 
 <script lang="ts" setup name="xinyiResearchControlContent">
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useXinyiResearch } from '/@/stores/xinyiResearch';
+import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
 import { adminApi, type XinyiControlContent } from '/@/api/xinyi';

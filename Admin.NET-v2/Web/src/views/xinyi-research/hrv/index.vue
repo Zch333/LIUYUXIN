@@ -73,7 +73,7 @@ import { researchApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 import { requireLosslessXinyiId } from '/@/utils/xinyi-id';
 import { useXinyiResearch } from '/@/stores/xinyiResearch';
 import { computeHrvFromText, type HrvResult } from '/@/training-engine/core/hrv-metrics';
-import { useXinyiErrorBoundary } from '/@/composables/useXinyiErrorBoundary';
+import { useXinyiErrorBoundary } from '/@/composables/xinyi/useXinyiErrorBoundary';
 
 const researchStore = useXinyiResearch();
 const { wrap } = useXinyiErrorBoundary('hrv');

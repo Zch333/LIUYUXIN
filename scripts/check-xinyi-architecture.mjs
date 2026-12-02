@@ -120,6 +120,27 @@ for (const file of feFiles) {
 	if (/:\s*any\b|\bas\s+any\b/.test(content)) {
 		errors.push(`[FE-ANY] Web/src/${rel} 包含禁止的 any 类型标注`);
 	}
+
+	// Rule 8: Blind watermark layout coverage on research & teacher views (规范.md §3.2)
+	if (rel.startsWith('views/xinyi-research/') && rel.endsWith('.vue') && !content.includes('ResearchLayout')) {
+		errors.push(`[FE-WATERMARK] Web/src/${rel} 缺少 ResearchLayout（盲水印防泄密强制要求，见规范.md §3.2）`);
+	}
+	if (rel.startsWith('views/xinyi-teacher/') && rel.endsWith('.vue') && !content.includes('TeacherLayout')) {
+		errors.push(`[FE-WATERMARK] Web/src/${rel} 缺少 TeacherLayout（盲水印防泄密强制要求，见规范.md §3.2）`);
+	}
+
+	// Rule 9: Hide raw DB primary key id in el-table (规范.md §2.1)
+	if (rel.startsWith('views/xinyi-') && rel.endsWith('.vue') && /<el-table-column[^>]*prop="id"/.test(content)) {
+		errors.push(`[FE-TABLE-ID] Web/src/${rel} 在表格中直接暴露了原始数据库主键 prop="id"，请改用 type="index" 序号列`);
+	}
+}
+
+// Rule 10: No stray useXinyi*.ts composables outside src/composables/xinyi/
+const composablesDir = join(webSrcRoot, 'composables');
+for (const entry of readdirSync(composablesDir)) {
+	if (/^useXinyi.*\.ts$/.test(entry)) {
+		errors.push(`[FE-COHESION] Web/src/composables/${entry} 应归位至 Web/src/composables/xinyi/ 目录`);
+	}
 }
 
 if (errors.length > 0) {

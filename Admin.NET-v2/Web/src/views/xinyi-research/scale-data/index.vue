@@ -12,7 +12,7 @@
 			</el-form>
 
 			<el-table v-loading="loading" :data="rows" border>
-				<el-table-column prop="id" label="响应ID" width="120" />
+				<el-table-column type="index" label="序号" width="70" />
 				<el-table-column prop="participantId" label="被试ID" width="140" />
 				<el-table-column prop="scaleId" label="量表ID" width="120" />
 				<el-table-column prop="timePoint" label="测评时点" width="130" />

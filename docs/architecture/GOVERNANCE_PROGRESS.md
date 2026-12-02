@@ -54,3 +54,5 @@ XinYi/
 | **Batch 4** | 后端审计写入与清洗归一（ADR-004） | 抽取 `XinYi/Shared/XyAuditWriter.cs`（统一 `CreateEvent`/`WriteAsync`/`SafeAuditValue`），迁移 5 个业务服务与 2 个后台任务 | 8 文件，`-11` 净行，消除 7 处重复实现 |
 | **Batch 5** | 风险预警推送与账号映射归一（ADR-005） | 抽取 `ClientRiskAlertPublisher` 消除 `ClientScaleService`/`ClientSessionService` 重复推送；复用 `StudentAccountProvisioningService.ToProvisionOutput` 消除 `ParticipantAppService` 重复映射 | 5 文件，`-28` 净行 |
 | **Batch 6** | 可执行架构防线与 CI 集成（ADR-006） | 新增 `scripts/check-xinyi-architecture.mjs` 并接入 `.github/workflows/xinyi-ci.yml`；沉淀架构进度、ADR 与优化任务池 | CI 自动门禁生效 |
+| **Batch 7** | 后端学校删除引用保护（规范 1.3） | `SchoolAppService.DeleteSchool` 增加班级与被试关联检查，防止删除学校导致子表孤儿数据 | 1 文件 |
+| **Batch 8** | 前端合规盲水印、表格主键隐藏与闭环打通（规范 2.1/2.3/3.2） | 为 `trial-data`/`control-content` 补齐 `ResearchLayout` 盲水印；打通 `training-data` → `trial-data` 一键钻取闭环；隐藏 3 处列表原始主键 `prop="id"`；移除 `referral-record` 重复错误弹窗；归位 `useXinyiErrorBoundary.ts`；架构守卫新增规则 8–10 | 8 文件，100% 盲水印覆盖 |
