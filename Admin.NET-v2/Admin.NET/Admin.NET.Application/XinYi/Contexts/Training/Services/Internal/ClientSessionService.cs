@@ -726,7 +726,9 @@ public sealed class ClientSessionService : ITransient
             EventTime = DateTime.Now
         };
 
-        // Upload 外层 UnitOfWork 会因 Fail Fast 回滚；审计使用独立连接提交，避免拒收证据一并回滚。
+        // Upload 外层 UnitOfWork 会因 Fail Fast 回滚；SQLite 为单写锁，先显式回滚外层事务再开独立连接落审计，防止同连接自死锁。
+        if (_auditRep.Context.CurrentConnectionConfig.DbType == SqlSugar.DbType.Sqlite)
+            await _auditRep.Context.AsTenant().RollbackTranAsync();
         using var auditDb = _auditRep.Context.CopyNew();
         await auditDb.Insertable(audit).ExecuteCommandAsync();
         throw Oops.Oh("训练数据完整性校验未通过，已拒收本次上报。");

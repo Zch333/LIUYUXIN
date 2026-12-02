@@ -65,7 +65,7 @@ public class XyTrainingTrial : EntityBaseId
     /// 🧠 业务含义：自适应训练的核心——系统根据被试历史表现动态调整当前 Trial 难度。
     /// 记录在此字段以便后续分析难度变化与表现的关系。
     /// </summary>
-    [SugarColumn(ColumnDescription = "难度", Length = 32)]
+    [SugarColumn(ColumnDescription = "难度", Length = 32, IsNullable = true)]
     [MaxLength(32)]
     public string DifficultyLevel { get; set; }
 
@@ -83,7 +83,7 @@ public class XyTrainingTrial : EntityBaseId
     /// 刺激内容快照文案（如呈现出的英文字母 "F"，或数字 "5"）。
     /// 🧠 业务含义：记录实际呈现的刺激内容，便于后续回溯确认特定 Trial 的刺激细节。
     /// </summary>
-    [SugarColumn(ColumnDescription = "刺激内容", Length = 256)]
+    [SugarColumn(ColumnDescription = "刺激内容", Length = 256, IsNullable = true)]
     [MaxLength(256)]
     public string StimulusContent { get; set; }
 
@@ -131,7 +131,7 @@ public class XyTrainingTrial : EntityBaseId
     /// 被试做出的键盘或按键代码，例如 "KeyJ"、"Space"。
     /// 🧠 业务含义：记录实际按键便于后续分析按键错误模式（如按了临近键位）。
     /// </summary>
-    [SugarColumn(ColumnDescription = "按键", Length = 32)]
+    [SugarColumn(ColumnDescription = "按键", Length = 32, IsNullable = true)]
     [MaxLength(32)]
     public string KeyPressed { get; set; }
 
@@ -190,7 +190,7 @@ public class XyTrainingTrial : EntityBaseId
     /// "ClientMarkedInvalid"（前端标记无效）、"SuspiciousRT"（可疑反应时）。
     /// 🧠 业务含义：记录具体原因以便科研人员在数据清洗时分类统计各类数据损失率。
     /// </summary>
-    [SugarColumn(ColumnDescription = "无效原因", Length = 128)]
+    [SugarColumn(ColumnDescription = "无效原因", Length = 128, IsNullable = true)]
     [MaxLength(128)]
     public string InvalidReason { get; set; }
 }

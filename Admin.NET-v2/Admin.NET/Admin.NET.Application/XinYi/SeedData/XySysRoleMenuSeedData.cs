@@ -71,6 +71,7 @@ public class XySysRoleMenuSeedData : ISqlSugarEntitySeedData<SysRoleMenu>
         AddRoleMenus(roleMenus, menus, 1320101000109, StudentMenus.Concat(TeacherMenus).Concat(ResearchMenus).Concat(AdminMenus).Concat(OperationMenus).Concat(ComplianceMenus), "xinyi:");
         AddRoleMenus(roleMenus, menus, 1320101000110, StudentMenus.Concat(TeacherMenus).Concat(ResearchMenus).Concat(OperationMenus), "xinyi:client", "xinyi:teacher", "xinyi:research", "xinyi:operation");
         AddRoleMenus(roleMenus, menus, 1320101000111, ComplianceMenus, "xinyi:compliance");
+        AddRoleMenus(roleMenus, menus, 1320101000112, OperationMenus, "xinyi:operation");
 
         return roleMenus;
     }

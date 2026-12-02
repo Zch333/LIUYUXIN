@@ -104,14 +104,14 @@ public sealed class StudentAccountProvisioningService : ITransient
             .Where((user, userRole) => userRole.RoleId == studentRoleId &&
                 user.TenantId == tenantId && user.Status == StatusEnum.Enable)
             // 仅列入尚无被试档案的账号：已关联过被试的账号不再作为候选，防止重复建档，守住"一个账号一个被试"的不变量。
-            .Where((user, _) => !SqlFunc.Subqueryable<XyParticipant>()
+            .Where((user, userRole) => !SqlFunc.Subqueryable<XyParticipant>()
                 .Where(participant => participant.UserId == user.Id &&
                     participant.TenantId == tenantId && !participant.IsDelete)
                 .Any())
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword),
-                (user, _) => user.Account.Contains(input.Keyword) || user.RealName.Contains(input.Keyword))
-            .OrderBy((user, _) => user.Account)
-            .Select((user, _) => new XyStudentAccountCandidateOutput
+                (user, userRole) => user.Account.Contains(input.Keyword) || user.RealName.Contains(input.Keyword))
+            .OrderBy((user, userRole) => user.Account)
+            .Select((user, userRole) => new XyStudentAccountCandidateOutput
             {
                 UserId = user.Id,
                 Account = user.Account,

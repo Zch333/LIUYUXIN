@@ -16,5 +16,6 @@ public class XyPointLedger : EntityBaseTenantOrgDel
     public string SourceType { get; set; }
 
     /// <summary>业务源主键（如 SessionId）</summary>
+    [SugarColumn(ColumnDescription = "业务源主键", IsNullable = true)]
     public long? SourceId { get; set; }
 }

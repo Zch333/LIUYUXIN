@@ -1,3 +1,6 @@
+using Furion.FriendlyException;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace Admin.NET.Application;
@@ -45,6 +48,23 @@ public sealed class XyAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
         // 将角色域映射到实际的系统角色编码列表（纯函数，无副作用）
         var roleCodes = XyResearchAccessPolicy.GetRoleCodes(Role);
         // 委托 XyAccessGuard 校验当前用户是否拥有任一目标角色编码
-        await guard.EnsureAnyRole(roleCodes);
+        // 授权过滤器阶段抛出的 AppFriendlyException 不会被 Action 异常过滤器捕获，必须显式短路返回 403
+        try
+        {
+            await guard.EnsureAnyRole(roleCodes);
+        }
+        catch (AppFriendlyException ex)
+        {
+            context.Result = new ObjectResult(new AdminResult<object>
+            {
+                Code = StatusCodes.Status403Forbidden,
+                Type = "error",
+                Message = ex.ErrorMessage?.ToString() ?? "无心忆轻训接口访问权限",
+                Time = DateTime.Now
+            })
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
+        }
     }
 }

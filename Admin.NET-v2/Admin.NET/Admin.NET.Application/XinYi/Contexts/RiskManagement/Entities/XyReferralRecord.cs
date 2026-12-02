@@ -17,6 +17,7 @@ public class XyReferralRecord : EntityBaseTenantOrgDel
     /// <summary>
     /// 关联并引发转介的心理危机警报Id
     /// </summary>
+    [SugarColumn(ColumnDescription = "关联预警Id", IsNullable = true)]
     public long? AlertId { get; set; }
 
     /// <summary>
@@ -28,6 +29,6 @@ public class XyReferralRecord : EntityBaseTenantOrgDel
     /// <summary>
     /// 教师填写的转介前置辅导说明、家长知情确认备注
     /// </summary>
-    [SugarColumn(ColumnDescription = "转介说明", Length = 512)]
+    [SugarColumn(ColumnDescription = "转介说明", Length = 512, IsNullable = true)]
     public string Remark { get; set; }
 }

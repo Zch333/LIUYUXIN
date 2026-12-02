@@ -8,8 +8,11 @@ namespace Admin.NET.Application;
 [SugarTable("xy_audit_event", "心忆轻训审计事件表")]
 public class XyAuditEvent : EntityBaseId
 {
+    [SugarColumn(ColumnDescription = "操作用户Id", IsNullable = true)]
     public long? UserId { get; set; }
+    [SugarColumn(ColumnDescription = "项目Id", IsNullable = true)]
     public long? ProjectId { get; set; }
+    [SugarColumn(ColumnDescription = "被试Id", IsNullable = true)]
     public long? ParticipantId { get; set; }
 
     [SugarColumn(ColumnDescription = "操作", Length = 128)]

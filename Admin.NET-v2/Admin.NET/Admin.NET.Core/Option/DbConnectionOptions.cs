@@ -34,8 +34,36 @@ public sealed class DbConnectionOptions : IConfigurableOptions<DbConnectionOptio
 
     public void PostConfigure(DbConnectionOptions options, IConfiguration configuration)
     {
-        foreach (var dbConfig in options.ConnectionConfigs)
+        // Furion 按扫描目录加载 Configuration/*.json 时可能晚于环境变量；显式允许环境变量覆盖脱敏模板。
+        if (bool.TryParse(Environment.GetEnvironmentVariable("DbConnection__AllowDangerousInitialization"), out var allowInit))
+            options.AllowDangerousInitialization = allowInit;
+        if (bool.TryParse(Environment.GetEnvironmentVariable("DbConnection__EnableConsoleSql"), out var consoleSql))
+            options.EnableConsoleSql = consoleSql;
+
+        if (options.ConnectionConfigs == null) return;
+        for (var i = 0; i < options.ConnectionConfigs.Count; i++)
         {
+            var dbConfig = options.ConnectionConfigs[i];
+            var envConn = Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__ConnectionString");
+            if (!string.IsNullOrWhiteSpace(envConn))
+                dbConfig.ConnectionString = envConn;
+            var envType = Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__DbType");
+            if (!string.IsNullOrWhiteSpace(envType) && Enum.TryParse<SqlSugar.DbType>(envType, true, out var parsedType))
+                dbConfig.DbType = parsedType;
+            if (dbConfig.DbSettings != null)
+            {
+                if (bool.TryParse(Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__DbSettings__EnableInitDb"), out var initDb))
+                    dbConfig.DbSettings.EnableInitDb = initDb;
+                if (bool.TryParse(Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__DbSettings__EnableInitView"), out var initView))
+                    dbConfig.DbSettings.EnableInitView = initView;
+            }
+            if (dbConfig.TableSettings != null &&
+                bool.TryParse(Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__TableSettings__EnableInitTable"), out var initTable))
+                dbConfig.TableSettings.EnableInitTable = initTable;
+            if (dbConfig.SeedSettings != null &&
+                bool.TryParse(Environment.GetEnvironmentVariable($"DbConnection__ConnectionConfigs__{i}__SeedSettings__EnableInitSeed"), out var initSeed))
+                dbConfig.SeedSettings.EnableInitSeed = initSeed;
+
             if (dbConfig.ConfigId == null || string.IsNullOrWhiteSpace(dbConfig.ConfigId.ToString()))
                 dbConfig.ConfigId = SqlSugarConst.MainConfigId;
         }

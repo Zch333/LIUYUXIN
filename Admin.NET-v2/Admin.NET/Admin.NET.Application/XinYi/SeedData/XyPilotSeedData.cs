@@ -39,6 +39,8 @@ public class XyPilotClassSeedData : ISqlSugarEntitySeedData<XyClass>
             Id = 1320200000101,
             SchoolId = 1320200000001,
             Name = "示范一班",
+            TeacherUserId = 1300000000204,
+            AdvisorUserId = 1300000000205,
             CreateTime = T,
             TenantId = SqlSugarConst.DefaultTenantId,
         },

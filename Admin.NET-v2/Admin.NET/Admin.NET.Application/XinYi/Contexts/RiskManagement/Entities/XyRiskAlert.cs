@@ -17,6 +17,7 @@ public class XyRiskAlert : EntityBaseTenantOrgDel
     /// <summary>
     /// 触发风险的判断规则Id
     /// </summary>
+    [SugarColumn(ColumnDescription = "触发规则Id", IsNullable = true)]
     public long? RuleId { get; set; }
 
     /// <summary>
@@ -43,5 +44,6 @@ public class XyRiskAlert : EntityBaseTenantOrgDel
     /// <summary>
     /// 心理教师或后台处理该预警并解除或转介的结案时间
     /// </summary>
+    [SugarColumn(ColumnDescription = "结案处理时间", IsNullable = true)]
     public DateTime? ProcessedTime { get; set; }
 }

@@ -62,6 +62,7 @@ public class XyExportJob : EntityBaseTenantOrgDel
     /// <summary>
     /// 导出的数据下载包对研究人员临时开放的可下载失效时间
     /// </summary>
+    [SugarColumn(ColumnDescription = "下载链接失效时间", IsNullable = true)]
     public DateTime? ExpireTime { get; set; }
 
     /// <summary>

@@ -45,5 +45,6 @@ public class XyFollowupRecord : EntityBaseTenantOrgDel
     /// 🧠 业务含义：教师可根据情况设置复查周期（默认 7 天），
     /// 系统在复查日期临近或逾期时提醒教师跟进。
     /// </summary>
+    [SugarColumn(ColumnDescription = "计划复查时间", IsNullable = true)]
     public DateTime? RecheckTime { get; set; }
 }

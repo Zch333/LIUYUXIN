@@ -9,6 +9,7 @@ namespace Admin.NET.Application;
 public class XyReport : EntityBaseTenantOrgDel
 {
     public long ParticipantId { get; set; }
+    [SugarColumn(ColumnDescription = "项目Id", IsNullable = true)]
     public long? ProjectId { get; set; }
 
     [SugarColumn(ColumnDescription = "报告类型", Length = 64)]
