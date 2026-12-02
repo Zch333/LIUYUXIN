@@ -83,7 +83,7 @@ public class XyExportCleanupWorker : IJob
             {
                 ProjectId = job.ProjectId,
                 Action = "ExportExpiredFileCleaned",
-                Summary = $"过期导出文件已清理：ExportJobId={job.Id}, DatasetType={SafeAuditValue(job.DatasetType)}",
+                Summary = $"过期导出文件已清理：ExportJobId={job.Id}, DatasetType={XyAuditWriter.SafeAuditValue(job.DatasetType)}",
                 EventTime = DateTime.Now
             }).ExecuteCommandAsync();
         }
@@ -106,12 +106,4 @@ public class XyExportCleanupWorker : IJob
         }
     }
 
-    private static string SafeAuditValue(string value)
-    {
-        var safe = new string((value ?? "dataset")
-            .Where(u => char.IsLetterOrDigit(u) || u is '-' or '_' or ':')
-            .Take(64)
-            .ToArray());
-        return string.IsNullOrWhiteSpace(safe) ? "dataset" : safe;
-    }
 }

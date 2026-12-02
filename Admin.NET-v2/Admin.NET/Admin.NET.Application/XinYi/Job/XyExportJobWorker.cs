@@ -83,7 +83,7 @@ public class XyExportJobWorker : IJob
                     {
                         ProjectId = job.ProjectId,
                         Action = "ExportDeadLetter",
-                        Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 达到重试上限（{MaxAttempts}），进入死信",
+                        Summary = $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 达到重试上限（{MaxAttempts}），进入死信",
                         EventTime = DateTime.Now
                     }).ExecuteCommandAsync(stoppingToken);
                 }
@@ -160,7 +160,7 @@ public class XyExportJobWorker : IJob
                     {
                         ProjectId = job.ProjectId,
                         Action = "ExportGenerated",
-                        Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 生成完成",
+                        Summary = $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成完成",
                         EventTime = DateTime.Now
                     }).ExecuteCommandAsync(stoppingToken);
                     await db.Ado.CommitTranAsync();
@@ -200,7 +200,7 @@ public class XyExportJobWorker : IJob
                 {
                     ProjectId = job.ProjectId,
                     Action = requeue ? "ExportRetryScheduled" : "ExportFailed",
-                    Summary = $"导出任务 {job.Id} 数据集 {SafeAuditValue(job.DatasetType)} 生成失败（第 {job.AttemptCount + 1} 次，{(requeue ? "将重试" : "进入死信")}）：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}",
+                    Summary = $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成失败（第 {job.AttemptCount + 1} 次，{(requeue ? "将重试" : "进入死信")}）：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}",
                     EventTime = DateTime.Now
                 }).ExecuteCommandAsync();
                 continue;
@@ -987,7 +987,7 @@ public class XyExportJobWorker : IJob
             "# XinYi Export Watermark\r\n",
             $"# ExportJobId,{job.Id}\r\n",
             $"# ProjectId,{job.ProjectId}\r\n",
-            $"# DatasetType,{SafeAuditValue(job.DatasetType)}\r\n",
+            $"# DatasetType,{XyAuditWriter.SafeAuditValue(job.DatasetType)}\r\n",
             $"# OperatorUserId,{job.CreateUserId}\r\n",
             $"# ExportTime,{DateTime.Now:O}\r\n"
         };
@@ -1041,14 +1041,6 @@ public class XyExportJobWorker : IJob
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message ?? string.Empty)))[..16].ToLowerInvariant();
     }
 
-    private static string SafeAuditValue(string value)
-    {
-        var safe = new string((value ?? "dataset")
-            .Where(u => char.IsLetterOrDigit(u) || u is '-' or '_' or ':')
-            .Take(64)
-            .ToArray());
-        return string.IsNullOrWhiteSpace(safe) ? "dataset" : safe;
-    }
 
     /// <summary>
     /// 审计摘要用脱敏短文：去掉路径/连接串风格片段，截断长度，避免泄露内部细节。

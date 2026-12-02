@@ -21,7 +21,7 @@ public sealed class StudentAccountProvisioningService : ITransient
     private readonly SqlSugarRepository<XySchool> _schoolRep;
     private readonly SqlSugarRepository<XyClass> _classRep;
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
-    private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
+    private readonly XyAuditWriter _auditWriter;
 
     public StudentAccountProvisioningService(
         UserManager userManager,
@@ -46,7 +46,7 @@ public sealed class StudentAccountProvisioningService : ITransient
         _schoolRep = schoolRep;
         _classRep = classRep;
         _participantRep = participantRep;
-        _auditRep = auditRep;
+        _auditWriter = auditWriter;
     }
 
     // 开户表单初始化：回显可关联的下拉选项与平台级就绪检查，前端据此决定是否允许进入开户流程。
@@ -165,7 +165,7 @@ public sealed class StudentAccountProvisioningService : ITransient
             var participant = await InsertParticipant(userId, scope.ParticipantNo, input.ProjectId, input.SchoolId,
                 input.ClassId, input.GradeName, input.Gender, input.AgeRange, input.IsMinor);
             // 开户必须留审计痕迹，失败重试/追溯时以审计事件为唯一凭据。
-            await WriteAudit("AccountCreate", participant, $"创建学生账号：{account}/{participant.ParticipantNo}");
+            await _auditWriter.WriteAsync(_userManager.UserId, "AccountCreate", participant.Id, participant.ProjectId, $"创建学生账号：{account}/{participant.ParticipantNo}");
             output = ToProvisionOutput(rowNo, account, realName, userId, participant, initialPassword, "Created");
         }, _ => throw Oops.Oh("学生账号开户失败，请检查账号和领域资料后重试"));
 
@@ -197,7 +197,7 @@ public sealed class StudentAccountProvisioningService : ITransient
         {
             var participant = await InsertParticipant(user!.Id, scope.ParticipantNo, input.ProjectId, input.SchoolId,
                 input.ClassId, input.GradeName, input.Gender, input.AgeRange, input.IsMinor);
-            await WriteAudit("AccountLink", participant, $"关联候选学生账号：{user.Account}/{participant.ParticipantNo}");
+            await _auditWriter.WriteAsync(_userManager.UserId, "AccountLink", participant.Id, participant.ProjectId, $"关联候选学生账号：{user.Account}/{participant.ParticipantNo}");
             accountOutput = ToProvisionOutput(0, user.Account, user.RealName, user.Id, participant, null, "Linked");
         }, _ => throw Oops.Oh("候选账号关联失败，请刷新候选列表后重试"));
 
@@ -287,18 +287,6 @@ public sealed class StudentAccountProvisioningService : ITransient
         if (roleId > 0 || !failWhenMissing) return roleId;
         throw Oops.Oh("未找到启用的心忆学生角色，请先完成角色配置");
     }
-
-    // 审计留痕：记录操作者、被试、项目与摘要，开户/关联失败重试时据此定位与补偿。
-    private Task WriteAudit(string action, XyParticipant participant, string summary) =>
-        _auditRep.InsertAsync(new XyAuditEvent
-        {
-            UserId = _userManager.UserId,
-            ParticipantId = participant.Id,
-            ProjectId = participant.ProjectId,
-            Action = action,
-            Summary = summary,
-            EventTime = DateTime.Now
-        });
 
     // 策略决策统一出口：不允许开户/关联即抛首个问题原因，Fail Fast 且不泄露内部细节。
     private static void EnsureAllowed(XyProvisionDecision decision)

@@ -645,16 +645,5 @@ public class ComplianceAppService : IDynamicApiController, ITransient
 
     // 审计事件统一写入入口（副作用）：所有合规端读取与审批/流转动作均经此留痕，操作者与时间由服务端权威生成
     private Task WriteComplianceAudit(string action, long? participantId, long? projectId, string summary)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            // 操作者取自服务端会话而非客户端参数，保证审计主体不可伪造
-            UserId = _userManager.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            EventTime = DateTime.Now
-        });
-    }
+        => _auditRep.InsertAsync(XyAuditWriter.CreateEvent(_userManager.UserId, action, participantId, projectId, summary));
 }

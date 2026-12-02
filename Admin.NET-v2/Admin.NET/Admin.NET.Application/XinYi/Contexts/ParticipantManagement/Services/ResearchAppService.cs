@@ -72,8 +72,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyDataLock> _lockRep;
     /// <summary>数据导出申请工作单仓储</summary>
     private readonly SqlSugarRepository<XyExportJob> _exportRep;
-    /// <summary>审计日志仓储</summary>
-    private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
+    /// <summary>审计事件统一写入器</summary>
+    private readonly XyAuditWriter _auditWriter;
     /// <summary>HRV 生理记录仓储</summary>
     private readonly SqlSugarRepository<XyHrvRecord> _hrvRep;
     /// <summary>知情同意模板仓储（HRV 附加同意校验使用）</summary>
@@ -101,7 +101,7 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyScaleAnswer> scaleAnswerRep,
         SqlSugarRepository<XyDataLock> lockRep,
         SqlSugarRepository<XyExportJob> exportRep,
-        SqlSugarRepository<XyAuditEvent> auditRep,
+        XyAuditWriter auditWriter,
         SqlSugarRepository<XyHrvRecord> hrvRep,
         SqlSugarRepository<XyConsentTemplate> consentTemplateRep,
         SqlSugarRepository<XyConsentRecord> consentRecordRep,
@@ -120,7 +120,7 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         _scaleAnswerRep = scaleAnswerRep;
         _lockRep = lockRep;
         _exportRep = exportRep;
-        _auditRep = auditRep;
+        _auditWriter = auditWriter;
         _hrvRep = hrvRep;
         _consentTemplateRep = consentTemplateRep;
         _consentRecordRep = consentRecordRep;
@@ -209,15 +209,5 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     /// <param name="summary">操作描述</param>
     /// <param name="participantId">关联被试 Id（可选）</param>
     private Task WriteAudit(string action, long? projectId, string summary, long? participantId = null)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            UserId = _accessGuard.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            EventTime = DateTime.Now
-        });
-    }
+        => _auditWriter.WriteAsync(_accessGuard.UserId, action, participantId, projectId, summary);
 }
