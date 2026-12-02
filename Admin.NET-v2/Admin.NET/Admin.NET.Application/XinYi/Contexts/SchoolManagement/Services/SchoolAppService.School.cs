@@ -101,6 +101,12 @@ public partial class SchoolAppService
         // 校验学校实体存在性
         var entity = await _schoolRep.GetByIdAsync(id) ?? throw Oops.Oh("学校不存在");
 
+        // 引用保护（规范 1.3）：存在关联班级或在册被试时禁止删除学校，防止子表数据孤儿化
+        if (await _classRep.IsAnyAsync(u => u.SchoolId == id))
+            throw Oops.Oh("学校下仍有班级，请先删除或迁移班级后再删除");
+        if (await _participantRep.IsAnyAsync(u => u.SchoolId == id))
+            throw Oops.Oh("学校已有被试关联，请先迁移被试后再删除");
+
         // 📘 DeleteAsync()：SqlSugar 的删除方法。
         // 由于 EntityBaseTenantOrgDel 基类中 IsDelete 字段标记了 [SugarColumn(IsDelete = true)]，
         // SqlSugar 会自动执行 UPDATE SET IsDelete=1 而非 DELETE FROM。
