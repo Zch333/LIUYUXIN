@@ -21,7 +21,7 @@
 <script lang="ts" setup name="xinyiComplianceDownloadLog">
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiComplianceDownloadLog } from '/@/api/xinyi';
+import { complianceApi, type XinyiComplianceDownloadLog } from '/@/api/xinyi';
 
 const rows = ref<XinyiComplianceDownloadLog[]>([]);
 // 下载终态：0=Started（验签通过、开始下发）1=Completed（完整到达）2=Aborted（中途断开）
@@ -33,5 +33,5 @@ const formatBytes = (bytes: unknown) => {
 	if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
 	return `${n} B`;
 };
-onMounted(async () => (rows.value = (await xinyiApi.downloadLogPage({ page: 1, pageSize: 50 }))?.items ?? []));
+onMounted(async () => (rows.value = (await complianceApi.downloadLogPage({ page: 1, pageSize: 50 }))?.items ?? []));
 </script>

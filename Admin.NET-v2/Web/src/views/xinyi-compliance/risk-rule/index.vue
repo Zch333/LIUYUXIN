@@ -12,8 +12,8 @@
 <script lang="ts" setup name="xinyiComplianceRiskRule">
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiComplianceRiskAudit } from '/@/api/xinyi';
+import { complianceApi, type XinyiComplianceRiskAudit } from '/@/api/xinyi';
 
 const rows = ref<XinyiComplianceRiskAudit[]>([]);
-onMounted(async () => (rows.value = (await xinyiApi.riskAuditPage({ page: 1, pageSize: 50 }))?.items ?? []));
+onMounted(async () => (rows.value = (await complianceApi.riskAuditPage({ page: 1, pageSize: 50 }))?.items ?? []));
 </script>

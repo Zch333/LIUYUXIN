@@ -20,7 +20,7 @@ import { reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
+import { researchApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const query = reactive({ sessionId: undefined as XinyiId | undefined });
@@ -36,6 +36,6 @@ const load = async () => {
 		rows.value = [];
 		return;
 	}
-	rows.value = (await xinyiApi.trials(sessionId)) ?? [];
+	rows.value = (await researchApi.trials(sessionId)) ?? [];
 };
 </script>

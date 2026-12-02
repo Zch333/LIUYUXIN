@@ -26,13 +26,13 @@ import { ElMessage } from 'element-plus';
 import { useXinyiResearch } from '/@/stores/xinyiResearch';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiControlContent } from '/@/api/xinyi';
+import { adminApi, type XinyiControlContent } from '/@/api/xinyi';
 
 const researchStore = useXinyiResearch();
 const rows = ref<XinyiControlContent[]>([]);
 const visible = ref(false);
 const form = reactive<XinyiControlContent>({ projectId: researchStore.projectId ?? null, title: '', content: '', isEnabled: true });
-const load = async () => (rows.value = (await xinyiApi.controlContentPage({ page: 1, pageSize: 50, projectId: form.projectId || null }))?.items ?? []);
+const load = async () => (rows.value = (await adminApi.controlContentPage({ page: 1, pageSize: 50, projectId: form.projectId || null }))?.items ?? []);
 const open = () => {
 	form.projectId = researchStore.projectId ?? form.projectId ?? null;
 	form.title = '';
@@ -45,7 +45,7 @@ const save = async () => {
 		ElMessage.warning('请先选择或填写项目ID');
 		return;
 	}
-	await xinyiApi.saveControlContent(form);
+	await adminApi.saveControlContent(form);
 	ElMessage.success('保存成功');
 	visible.value = false;
 	await load();

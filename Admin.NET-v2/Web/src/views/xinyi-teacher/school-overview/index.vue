@@ -26,7 +26,7 @@
 import { computed, onMounted, ref } from 'vue';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiTeacherAttentionRow, type XinyiTeacherDashboard } from '/@/api/xinyi';
+import { teacherApi, type XinyiTeacherAttentionRow, type XinyiTeacherDashboard } from '/@/api/xinyi';
 
 const dashboard = ref<Partial<XinyiTeacherDashboard>>({});
 const attentionRows = ref<XinyiTeacherAttentionRow[]>([]);
@@ -43,7 +43,7 @@ const cards = computed(() => [
 ]);
 
 onMounted(async () => {
-	const [dashboardData, attentionData, inactiveData] = await Promise.all([xinyiApi.teacherDashboard(), xinyiApi.attentionList(), xinyiApi.inactiveList()]);
+	const [dashboardData, attentionData, inactiveData] = await Promise.all([teacherApi.dashboard(), teacherApi.attentionList(), teacherApi.inactiveList()]);
 	dashboard.value = dashboardData ?? {};
 	attentionRows.value = attentionData ?? [];
 	inactiveRows.value = inactiveData ?? [];

@@ -24,7 +24,7 @@ import { adminApi, type XinyiPageQuery, type XinyiRecord } from '/@/api/xinyi';
 const rows = ref<XinyiRecord[]>([]);
 const query = reactive<XinyiPageQuery>({ page: 1, pageSize: 50, projectId: undefined, keyword: '' });
 
-// 审阅报告 FE-05：扁平 xinyiApi.auditPage 会被 complianceApi.auditPage 静默覆盖（后者展开在后），
+// 显式使用 adminApi.auditPage（扁平聚合对象已全面退役，按限界上下文调用）
 // 管理端审计页必须显式使用模块级 adminApi.auditPage，否则错调合规端点。
 const load = async () => (rows.value = (await adminApi.auditPage(query))?.items ?? []);
 

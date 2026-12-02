@@ -18,7 +18,7 @@
  *   unknown 比 any 安全，因为使用时必须进行类型检查
  */
 
-import { xinyiApi, type XinyiRecord } from '/@/api/xinyi';
+import { clientApi, type XinyiRecord } from '/@/api/xinyi';
 import { parseRecommendedDifficulty, type BackendDifficultyRecommendation } from '../core/adaptive';
 import { now } from '../core/clock';
 import { optionalLosslessXinyiId, requireLosslessXinyiId, type LosslessXinyiId } from '/@/utils/xinyi-id';
@@ -78,7 +78,7 @@ export const startTrainingSession = async (taskType: number, taskId: unknown = 0
 	// 正式训练必须能在浏览器端生成 HMAC；先预检，避免创建无法完成的孤儿 Session。
 	ensureTrialSigningEnvironment();
 	const requestedTaskId = optionalLosslessXinyiId(taskId, 'taskId');
-	const session = await xinyiApi.startSession({ taskId: requestedTaskId, taskType });
+	const session = await clientApi.startSession({ taskId: requestedTaskId, taskType });
 	const record = session as XinyiRecord;
 	const recommendedDifficultyJson = typeof record.recommendedDifficultyJson === 'string' ? record.recommendedDifficultyJson : undefined;
 	const sessionToken = ensureTrialSigningAvailable(typeof record.sessionToken === 'string' ? record.sessionToken : undefined);

@@ -129,7 +129,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiScale, type XinyiScaleOption, type XinyiScaleQuestion } from '/@/api/xinyi';
+import { adminApi, type XinyiScale, type XinyiScaleOption, type XinyiScaleQuestion } from '/@/api/xinyi';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -172,7 +172,7 @@ const optionRules: FormRules = {
 const load = async () => {
 	loading.value = true;
 	try {
-		const res = await xinyiApi.scalePage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
+		const res = await adminApi.scalePage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
 		rows.value = res?.items ?? [];
 		total.value = res?.total ?? 0;
 	} finally {
@@ -211,7 +211,7 @@ const save = async () => {
 	}
 	saving.value = true;
 	try {
-		await xinyiApi.saveScale(form);
+		await adminApi.saveScale(form);
 		ElMessage.success('量表已保存');
 		visible.value = false;
 		await load();
@@ -223,7 +223,7 @@ const save = async () => {
 const removeScale = async (row: XinyiScale) => {
 	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除量表「${row.name}」？已有答卷时系统会拒绝删除。`, '删除量表', { type: 'warning' });
-	await xinyiApi.deleteScale(row.id);
+	await adminApi.deleteScale(row.id);
 	ElMessage.success('量表已删除');
 	await load();
 };
@@ -240,7 +240,7 @@ const loadQuestions = async () => {
 	if (!selectedScale.value?.id) return;
 	questionLoading.value = true;
 	try {
-		questions.value = await xinyiApi.scaleQuestionList(selectedScale.value.id);
+		questions.value = await adminApi.scaleQuestionList(selectedScale.value.id);
 		if (questions.value.length === 0) {
 			selectedQuestion.value = undefined;
 			options.value = [];
@@ -259,7 +259,7 @@ const selectQuestion = async (row?: XinyiScaleQuestion) => {
 	if (!row?.id) return;
 	optionLoading.value = true;
 	try {
-		options.value = await xinyiApi.scaleOptionList(row.id);
+		options.value = await adminApi.scaleOptionList(row.id);
 	} finally {
 		optionLoading.value = false;
 	}
@@ -286,7 +286,7 @@ const saveQuestion = async () => {
 	await questionFormRef.value?.validate();
 	savingQuestion.value = true;
 	try {
-		await xinyiApi.saveScaleQuestion(questionForm);
+		await adminApi.saveScaleQuestion(questionForm);
 		ElMessage.success('题目已保存');
 		questionVisible.value = false;
 		await loadQuestions();
@@ -299,7 +299,7 @@ const saveQuestion = async () => {
 const removeQuestion = async (row: XinyiScaleQuestion) => {
 	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除第 ${row.sortNo} 题？已有答题数据时系统会拒绝删除。`, '删除题目', { type: 'warning' });
-	await xinyiApi.deleteScaleQuestion(row.id);
+	await adminApi.deleteScaleQuestion(row.id);
 	ElMessage.success('题目已删除');
 	if (selectedQuestion.value?.id === row.id) selectedQuestion.value = undefined;
 	await loadQuestions();
@@ -326,7 +326,7 @@ const saveOption = async () => {
 	await optionFormRef.value?.validate();
 	savingOption.value = true;
 	try {
-		await xinyiApi.saveScaleOption(optionForm);
+		await adminApi.saveScaleOption(optionForm);
 		ElMessage.success('选项已保存');
 		optionVisible.value = false;
 		await selectQuestion(selectedQuestion.value);
@@ -339,7 +339,7 @@ const saveOption = async () => {
 const removeOption = async (row: XinyiScaleOption) => {
 	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除选项「${row.optionText}」？已有答题数据时系统会拒绝删除。`, '删除选项', { type: 'warning' });
-	await xinyiApi.deleteScaleOption(row.id);
+	await adminApi.deleteScaleOption(row.id);
 	ElMessage.success('选项已删除');
 	await selectQuestion(selectedQuestion.value);
 	await loadQuestions();

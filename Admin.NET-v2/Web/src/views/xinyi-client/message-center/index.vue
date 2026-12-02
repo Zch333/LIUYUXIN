@@ -37,7 +37,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, XyPermission, type XinyiNotificationItem } from '/@/api/xinyi';
+import { clientApi, XyPermission, type XinyiNotificationItem } from '/@/api/xinyi';
 
 const loading = ref(false);
 const markingAll = ref(false);
@@ -49,7 +49,7 @@ const query = reactive({ page: 1, pageSize: 20 });
 const load = async () => {
 	loading.value = true;
 	try {
-		const res = await xinyiApi.notificationList({ page: query.page, pageSize: query.pageSize });
+		const res = await clientApi.notificationList({ page: query.page, pageSize: query.pageSize });
 		rows.value = res?.items ?? [];
 		total.value = res?.total ?? rows.value.length;
 		unreadCount.value = res?.unreadCount ?? 0;
@@ -64,7 +64,7 @@ const onPage = (p: number) => {
 };
 
 const markRead = async (row: XinyiNotificationItem) => {
-	await xinyiApi.readNotification(row.id);
+	await clientApi.readNotification(row.id);
 	ElMessage.success('已标记为已读');
 	await load();
 };
@@ -72,7 +72,7 @@ const markRead = async (row: XinyiNotificationItem) => {
 const markAllRead = async () => {
 	markingAll.value = true;
 	try {
-		await xinyiApi.readAllNotifications();
+		await clientApi.readAllNotifications();
 		ElMessage.success('全部未读消息已标记为已读');
 		await load();
 	} finally {

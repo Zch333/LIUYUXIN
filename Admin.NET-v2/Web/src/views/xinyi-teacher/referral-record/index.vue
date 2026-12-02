@@ -30,7 +30,7 @@ import { ElMessage } from 'element-plus';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId, type XinyiTeacherReferral } from '/@/api/xinyi';
+import { teacherApi, type XinyiId, type XinyiTeacherReferral } from '/@/api/xinyi';
 
 const loading = ref(false);
 const rows = ref<XinyiTeacherReferral[]>([]);
@@ -42,7 +42,7 @@ const query = reactive({
 const load = async () => {
 	loading.value = true;
 	try {
-		const result = await xinyiApi.referralPage({
+		const result = await teacherApi.referralPage({
 			page: 1,
 			pageSize: 50,
 			keyword: query.keyword || undefined,

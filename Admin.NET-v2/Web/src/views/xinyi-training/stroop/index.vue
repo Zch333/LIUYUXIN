@@ -35,7 +35,7 @@ import { onBeforeUnmount, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useXinyiTraining } from '/@/stores/xinyiTraining';
-import { xinyiApi, type XinyiRecord } from '/@/api/xinyi';
+import { clientApi, type XinyiRecord } from '/@/api/xinyi';
 import TrainingShell from '/@/training-engine/components/TrainingShell.vue';
 import InstructionPanel from '/@/training-engine/components/InstructionPanel.vue';
 import Countdown from '/@/training-engine/components/Countdown.vue';
@@ -100,7 +100,7 @@ const startMode = async (practice: boolean) => {
 };
 
 const shouldUseNeutralOnly = async () => {
-	const me = (await xinyiApi.me()) as XinyiRecord;
+	const me = (await clientApi.me()) as XinyiRecord;
 	const participant = (me.participant ?? {}) as XinyiRecord;
 	const riskLevel = Number(participant.riskLevel ?? 0);
 	return Number.isFinite(riskLevel) && riskLevel >= 1;

@@ -43,7 +43,7 @@ import { ElMessage } from 'element-plus';
 import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId, type XinyiResearchScaleAnswer, type XinyiResearchScaleResponse } from '/@/api/xinyi';
+import { researchApi, type XinyiId, type XinyiResearchScaleAnswer, type XinyiResearchScaleResponse } from '/@/api/xinyi';
 
 const loading = ref(false);
 const answerLoading = ref(false);
@@ -58,7 +58,7 @@ const query = reactive({
 const load = async () => {
 	loading.value = true;
 	try {
-		const result = await xinyiApi.scaleResponsePage({
+		const result = await researchApi.scaleResponsePage({
 			page: 1,
 			pageSize: 50,
 			participantId: query.participantId || undefined,
@@ -77,7 +77,7 @@ const openAnswers = async (row: XinyiResearchScaleResponse) => {
 	answerLoading.value = true;
 	answers.value = [];
 	try {
-		answers.value = await xinyiApi.scaleAnswers(row.id);
+		answers.value = await researchApi.scaleAnswers(row.id);
 	} catch {
 		ElMessage.error('答案明细加载失败');
 	} finally {
