@@ -164,6 +164,7 @@ public class XyFullLifecycleSimulationTests
         // ====================================================================
         long readySessionId = 0;
         long studentDataRequestId = 0;
+        long importedDeleteReqId = 0;
 
         using (var stuReady = ClientFor("xinyi_student_ready"))
         {
@@ -653,19 +654,27 @@ public class XyFullLifecycleSimulationTests
 
             await Step("Admin.ConsentTemplate_Scale_Task_Plan_Content_RiskRule_Audit_CRUD", async () =>
             {
-                // Consent template
+                // Consent template CRUD (POST -> GET -> PUT -> DELETE)
                 var tplId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/consent-template", new
                 {
                     title = "仿真知情同意模板",
                     version = "v9.9",
                     content = "测试知情同意正文内容",
-                    isActive = false
+                    isEnabled = false
                 }, ct));
                 Assert.True(tplId > 0);
                 await GetResultAsync(sysAdmin, $"/api/xinyi/admin/consent-template/{tplId}", ct);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/consent-template", new
+                {
+                    id = tplId,
+                    title = "仿真知情同意模板(更新)",
+                    version = "v9.9",
+                    content = "更新后的知情同意正文",
+                    isEnabled = false
+                }, ct);
                 await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/consent-template/{tplId}", ct);
 
-                // Scale + Question + Option
+                // Scale + Question + Option CRUD (POST -> PUT -> GET -> DELETE)
                 var scId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/scale", new
                 {
                     name = "仿真量表",
@@ -674,6 +683,14 @@ public class XyFullLifecycleSimulationTests
                     isEnabled = true
                 }, ct));
                 Assert.True(scId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/scale", new
+                {
+                    id = scId,
+                    name = "仿真量表(更新)",
+                    code = "SIM-SCALE-01",
+                    version = "v1.1",
+                    isEnabled = true
+                }, ct);
 
                 var qId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/scale/question", new
                 {
@@ -700,7 +717,194 @@ public class XyFullLifecycleSimulationTests
                 await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/scale/question/{qId}", ct);
                 await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/scale/{scId}", ct);
 
-                // Task & Plan & Stimulus & Content & RiskRule & Audit
+                // Task CRUD
+                var taskId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/task", new
+                {
+                    name = "仿真训练任务",
+                    taskType = 1,
+                    version = "v1.0",
+                    paramsJson = "{\"totalTrials\":10}",
+                    difficultyRuleJson = "{\"minN\":1}",
+                    isEnabled = true
+                }, ct));
+                Assert.True(taskId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/task", new
+                {
+                    id = taskId,
+                    name = "仿真训练任务(更新)",
+                    taskType = 1,
+                    version = "v1.1",
+                    paramsJson = "{\"totalTrials\":12}",
+                    difficultyRuleJson = "{\"minN\":1}",
+                    isEnabled = true
+                }, ct);
+
+                // Stimulus CRUD (linked to taskId)
+                var stimId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/stimulus", new
+                {
+                    taskId,
+                    materialType = "Text",
+                    content = "阳光",
+                    valence = "Positive",
+                    isEnabled = true
+                }, ct));
+                Assert.True(stimId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/stimulus", new
+                {
+                    id = stimId,
+                    taskId,
+                    materialType = "Text",
+                    content = "温暖",
+                    valence = "Positive",
+                    isEnabled = true
+                }, ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/stimulus/{stimId}", ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/task/{taskId}", ct);
+
+                // Training Plan CRUD
+                var planId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/training-plan", new
+                {
+                    name = "仿真训练计划",
+                    projectId = PilotProjectId,
+                    startDate = DateTime.UtcNow.Date,
+                    endDate = DateTime.UtcNow.Date.AddDays(14),
+                    isEnabled = false
+                }, ct));
+                Assert.True(planId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/training-plan", new
+                {
+                    id = planId,
+                    name = "仿真训练计划(更新)",
+                    projectId = PilotProjectId,
+                    startDate = DateTime.UtcNow.Date,
+                    endDate = DateTime.UtcNow.Date.AddDays(21),
+                    isEnabled = false
+                }, ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/training-plan/{planId}", ct);
+
+                // Control Content CRUD
+                var contentId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/content", new
+                {
+                    projectId = PilotProjectId,
+                    title = "仿真对照阅读",
+                    content = "这是一段用于对照组阅读测试的科普短文。",
+                    isEnabled = true
+                }, ct));
+                Assert.True(contentId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/content", new
+                {
+                    id = contentId,
+                    projectId = PilotProjectId,
+                    title = "仿真对照阅读(更新)",
+                    content = "更新后的科普短文内容。",
+                    isEnabled = true
+                }, ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/content/{contentId}", ct);
+
+                // Risk Rule CRUD
+                var ruleId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/risk-rule", new
+                {
+                    name = "仿真风险规则",
+                    riskLevel = 2,
+                    ruleJson = "{\"minScore\":20}",
+                    isEnabled = false
+                }, ct));
+                Assert.True(ruleId > 0);
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/risk-rule", new
+                {
+                    id = ruleId,
+                    name = "仿真风险规则(更新)",
+                    riskLevel = 3,
+                    ruleJson = "{\"minScore\":25}",
+                    isEnabled = false
+                }, ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/risk-rule/{ruleId}", ct);
+
+                // Batch Student Account Import
+                var importRes = await PostResultAsync(sysAdmin, "/api/xinyi/admin/account/import", new
+                {
+                    rows = new[]
+                    {
+                        new
+                        {
+                            rowNo = 1,
+                            account = "xinyi_sim_imp_001",
+                            realName = "仿真导入生001",
+                            password = DefaultPassword,
+                            projectId = PilotProjectId,
+                            schoolId = PilotSchoolId,
+                            classId = PilotClassId,
+                            participantNo = "XY-IMP-001",
+                            gradeName = "初一",
+                            gender = "Male",
+                            ageRange = "12-14岁",
+                            isMinor = false
+                        }
+                    }
+                }, ct);
+                Assert.True(importRes.GetProperty("successCount").GetInt32() == 1, $"Expected 1 imported student, got {importRes}");
+                var impToken = await LoginAsync(anonClient, "xinyi_sim_imp_001", DefaultPassword, ct);
+                using (var impCli = CreateClient())
+                {
+                    impCli.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", impToken);
+                    var cImp = await GetResultAsync(impCli, "/api/xinyi/client/consent/current", ct);
+                    await PostResultAsync(impCli, "/api/xinyi/client/consent/sign", new
+                    {
+                        templateId = ReadInt64(cImp.GetProperty("templateId")),
+                        confirmed = true,
+                        signatureHash = "sim-imp-hash"
+                    }, ct);
+                    // Submit a PIPL Delete (erasure) request for the imported student to verify full anonymization loop later
+                    importedDeleteReqId = ReadInt64(await PostResultAsync(impCli, "/api/xinyi/client/data-request", new
+                    {
+                        requestType = (int)XyDataRequestTypeEnum.Delete,
+                        reason = "自动化仿真 PIPL 擦除闭环验证"
+                    }, ct));
+                    Assert.True(importedDeleteReqId > 0);
+
+                    var tImp = await GetResultAsync(impCli, "/api/xinyi/client/scale/todo", ct);
+                    if (tImp.ValueKind == JsonValueKind.Array && tImp.GetArrayLength() > 0)
+                    {
+                        var sImpId = ReadInt64(tImp[0].GetProperty("scaleId"));
+                        var tpImp = tImp[0].GetProperty("timePoint").GetInt32();
+                        var dImp = await GetResultAsync(impCli, $"/api/xinyi/client/scale/detail/{sImpId}", ct);
+                        var aImp = new List<object>();
+                        foreach (var q in dImp.GetProperty("questions").EnumerateArray())
+                        {
+                            var fo = q.GetProperty("options")[0];
+                            aImp.Add(new { questionId = ReadInt64(q.GetProperty("questionId")), optionId = ReadInt64(fo.GetProperty("optionId")), score = fo.GetProperty("score").GetDecimal() });
+                        }
+                        await PostResultAsync(impCli, "/api/xinyi/client/scale/submit", new { scaleId = sImpId, timePoint = tpImp, answers = aImp }, ct);
+                    }
+                }
+
+                // GuardianConsent GET / PUT / DELETE lifecycle on a temporary pending record
+                var tmpGcId = ReadInt64(await PostResultAsync(sysAdmin, "/api/xinyi/admin/guardian-consent", new
+                {
+                    participantId = PendingParticipantId,
+                    guardianName = "仿真临时监护人",
+                    status = (int)XyConsentStatusEnum.GuardianPending
+                }, ct));
+                Assert.True(tmpGcId > 0);
+                var gcDetail = await GetResultAsync(sysAdmin, $"/api/xinyi/admin/guardian-consent/{tmpGcId}", ct);
+                Assert.Equal("仿真临时监护人", gcDetail.GetProperty("guardianName").GetString());
+                await PutResultAsync(sysAdmin, "/api/xinyi/admin/guardian-consent", new
+                {
+                    id = tmpGcId,
+                    participantId = PendingParticipantId,
+                    guardianName = "仿真临时监护人(更新)",
+                    status = (int)XyConsentStatusEnum.GuardianPending
+                }, ct);
+                await DeleteResultAsync(sysAdmin, $"/api/xinyi/admin/guardian-consent/{tmpGcId}", ct);
+                // Restore confirmed guardian consent for PendingParticipantId so project data-lock integrity check passes
+                await PostResultAsync(sysAdmin, "/api/xinyi/admin/guardian-consent", new
+                {
+                    participantId = PendingParticipantId,
+                    guardianName = "仿真监护人(恢复)",
+                    status = (int)XyConsentStatusEnum.OfflineGuardianConfirmed
+                }, ct);
+
+                // Verify all admin page queries
                 await PostResultAsync(sysAdmin, "/api/xinyi/admin/task/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(sysAdmin, "/api/xinyi/admin/training-plan/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(sysAdmin, "/api/xinyi/admin/stimulus/page", new { page = 1, pageSize = 10 }, ct);
@@ -796,6 +1000,18 @@ public class XyFullLifecycleSimulationTests
                 Assert.True(balance.ValueKind == JsonValueKind.Object);
 
                 await PostResultAsync(owner, "/api/xinyi/research/rct/randomization/page", new { page = 1, pageSize = 10, projectId = PilotProjectId }, ct);
+                await PostResultAsync(owner, "/api/xinyi/research/rct/lock", new { id = PilotProjectId }, ct);
+            });
+
+            await Step("Research.DemoViewer_Masked_ReadOnly_Access", async () =>
+            {
+                using var demo = ClientFor("xinyi_demo_viewer");
+                var demoPage = await PostResultAsync(demo, "/api/xinyi/research/participant/page", new { page = 1, pageSize = 10, projectId = PilotProjectId }, ct);
+                var items = demoPage.GetProperty("items");
+                if (items.GetArrayLength() > 0)
+                {
+                    Assert.True(items[0].GetProperty("isMasked").GetBoolean(), "DemoViewer must receive masked participant data");
+                }
             });
 
             await Step("Research.HRV_ManualEntry_And_Page", async () =>
@@ -911,6 +1127,20 @@ public class XyFullLifecycleSimulationTests
                     }, ct);
                 }
 
+                if (importedDeleteReqId > 0)
+                {
+                    await PostResultAsync(compliance, "/api/xinyi/compliance/data-request/approve", new
+                    {
+                        id = importedDeleteReqId,
+                        approved = true,
+                        remark = "自动化仿真合规同意 PIPL 擦除申请"
+                    }, ct);
+
+                    // Verify anonymized student account is disabled and rejected on login
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        LoginAsync(anonClient, "xinyi_sim_imp_001", DefaultPassword, ct));
+                }
+
                 await PostResultAsync(compliance, "/api/xinyi/compliance/export/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(compliance, "/api/xinyi/compliance/download-log/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(compliance, "/api/xinyi/compliance/audit/page", new { page = 1, pageSize = 10 }, ct);
@@ -918,6 +1148,72 @@ public class XyFullLifecycleSimulationTests
                 await PostResultAsync(compliance, "/api/xinyi/compliance/guardian-consent/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(compliance, "/api/xinyi/compliance/risk-audit/page", new { page = 1, pageSize = 10 }, ct);
                 await PostResultAsync(compliance, "/api/xinyi/compliance/data-lock/page", new { page = 1, pageSize = 10 }, ct);
+            });
+
+            await Step("ExportWorker.Encrypted_Generation_Download_And_PurposeIsolation", async () =>
+            {
+                // Poll up to 40s for Sundial XyExportJobWorker (30s interval) to complete both research & personal export jobs
+                long personalExportJobId = 0;
+                bool researchReady = false;
+                bool personalReady = false;
+
+                for (var attempt = 0; attempt < 20; attempt++)
+                {
+                    var allExports = await PostResultAsync(compliance, "/api/xinyi/compliance/export/page", new { page = 1, pageSize = 20 }, ct);
+                    foreach (var item in allExports.GetProperty("items").EnumerateArray())
+                    {
+                        var jId = ReadInt64(item.GetProperty("id"));
+                        var status = item.GetProperty("status").GetInt32();
+                        var hasFile = item.TryGetProperty("fileUrl", out var fu) && fu.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fu.GetString());
+                        if (jId == exportJobId && status == 4 && hasFile)
+                            researchReady = true;
+                        else if (jId != exportJobId)
+                        {
+                            personalExportJobId = jId;
+                            if (status == 4 && hasFile)
+                                personalReady = true;
+                        }
+                    }
+                    if (researchReady && (personalExportJobId == 0 || personalReady))
+                        break;
+                    await Task.Delay(2000, ct);
+                }
+
+                Assert.True(researchReady, $"Research export job {exportJobId} did not finish within 40s");
+
+                // 1. Researcher downloads approved de-identified research export -> HTTP 200 + non-empty bytes
+                using (var dlRes = await owner.GetAsync($"/api/xinyi/research/export/download/{exportJobId}", ct))
+                {
+                    var bytes = await dlRes.Content.ReadAsByteArrayAsync(ct);
+                    Assert.True(dlRes.IsSuccessStatusCode, $"Research export download failed HTTP {(int)dlRes.StatusCode}");
+                    Assert.True(bytes.Length > 0, "Research export file should not be empty");
+                }
+
+                // 2. If student personal data export job was created, verify Purpose Isolation & Compliance download
+                if (personalExportJobId > 0)
+                {
+                    Assert.True(personalReady, $"Personal data export job {personalExportJobId} did not finish within 40s");
+
+                    // Purpose Isolation: Researcher MUST NOT download student personal data export!
+                    using (var isoRes = await owner.GetAsync($"/api/xinyi/research/export/download/{personalExportJobId}", ct))
+                    {
+                        var isoBody = await isoRes.Content.ReadAsStringAsync(ct);
+                        Assert.True(IsErrorEnvelopeOrNon2xx(isoRes, isoBody),
+                            $"Purpose isolation breach: researcher downloaded personal export {personalExportJobId}!");
+                    }
+
+                    // Compliance downloads personal data export -> HTTP 200 + non-empty bytes
+                    using (var compDl = await compliance.GetAsync($"/api/xinyi/compliance/export/download/{personalExportJobId}", ct))
+                    {
+                        var cBytes = await compDl.Content.ReadAsByteArrayAsync(ct);
+                        Assert.True(compDl.IsSuccessStatusCode, $"Compliance export download failed HTTP {(int)compDl.StatusCode}");
+                        Assert.True(cBytes.Length > 0, "Compliance personal export file should not be empty");
+                    }
+                }
+
+                // 3. Verify download audit logs recorded!
+                var dlLogPage = await PostResultAsync(compliance, "/api/xinyi/compliance/download-log/page", new { page = 1, pageSize = 10 }, ct);
+                Assert.True(dlLogPage.GetProperty("total").GetInt32() >= 1, "Expected at least 1 download log entry");
             });
         }
 

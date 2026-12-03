@@ -304,6 +304,9 @@ public sealed class ClientAccountService : ITransient
     /// </summary>
     public async Task<long> SubmitDataRequest(XyDataRequestInput input)
     {
+        if (input == null || !Enum.IsDefined(typeof(XyDataRequestTypeEnum), input.RequestType))
+            throw Oops.Oh("不支持的数据申请类型");
+
         var participant = await _gate.RequireStudentAccess();
 
         // 插入一条待审核 (Pending) 的合规数据生命周期操作请求
