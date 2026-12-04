@@ -30,6 +30,7 @@ namespace Admin.NET.Application;
 /// 适用于某些需要更多样本量的组别设计。
 /// </remarks>
 [SugarTable("xy_rct_group", "心忆轻训RCT组别表")]
+[SugarIndex("idx_xy_rct_group_proj", nameof(ProjectId), OrderByType.Asc)]
 public class XyRctGroup : EntityBaseTenantOrgDel
 {
     /// <summary>

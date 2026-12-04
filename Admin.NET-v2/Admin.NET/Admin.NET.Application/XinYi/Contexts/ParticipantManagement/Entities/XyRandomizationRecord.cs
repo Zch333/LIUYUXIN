@@ -23,6 +23,7 @@ namespace Admin.NET.Application;
 /// 并创建新的记录进行修正，原始记录仍需保留。
 /// </remarks>
 [SugarTable("xy_randomization_record", "心忆轻训随机分组记录表")]
+[SugarIndex("uk_xy_rand_proj_part", nameof(ProjectId), OrderByType.Asc, nameof(ParticipantId), OrderByType.Asc, true)]
 public class XyRandomizationRecord : EntityBaseTenantOrgDel
 {
     /// <summary>

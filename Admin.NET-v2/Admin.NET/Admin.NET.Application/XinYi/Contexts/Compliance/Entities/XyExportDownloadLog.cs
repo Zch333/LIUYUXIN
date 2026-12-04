@@ -6,6 +6,7 @@ namespace Admin.NET.Application;
 /// 科研数据导出包下载审计日志。
 /// </summary>
 [SugarTable("xy_export_download_log", "心忆轻训导出下载日志表")]
+[SugarIndex("idx_xy_export_dl_job", nameof(ExportJobId), OrderByType.Asc)]
 public class XyExportDownloadLog : EntityBaseId
 {
     public long ExportJobId { get; set; }

@@ -7,6 +7,7 @@ namespace Admin.NET.Application;
 /// 心忆轻训未成年被试的家长/监护人授权实体（映射表 xy_guardian_consent）。
 /// </summary>
 [SugarTable("xy_guardian_consent", "心忆轻训监护人授权表")]
+[SugarIndex("idx_xy_guardian_part_status", nameof(ParticipantId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
 public class XyGuardianConsent : EntityBaseTenantOrgDel
 {
     [SugarColumn(ColumnDescription = "被试Id")]

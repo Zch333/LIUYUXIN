@@ -12,6 +12,7 @@ namespace Admin.NET.Application;
 /// 因为这些事件记录不需要租户/组织隔离和软删除。
 /// </summary>
 [SugarTable("xy_training_quality_event", "心忆轻训训练质量事件表")]
+[SugarIndex("idx_xy_quality_event_sess", nameof(SessionId), OrderByType.Asc)]
 public class XyTrainingQualityEvent : EntityBaseId
 {
     /// <summary>

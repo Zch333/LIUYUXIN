@@ -13,6 +13,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：[MaxLength(512)] 限制 Feedback 字段长度为 512 字符，确保文案简洁合规。
 /// </summary>
 [SugarTable("xy_scale_response", "心忆轻训量表提交汇总表")]
+[SugarIndex("idx_xy_scale_resp_part_scale_tp", nameof(ParticipantId), OrderByType.Asc, nameof(ScaleId), OrderByType.Asc, nameof(TimePoint), OrderByType.Asc, nameof(SubmittedTime), OrderByType.Asc)]
 public class XyScaleResponse : EntityBaseTenantOrgDel
 {
     /// <summary>

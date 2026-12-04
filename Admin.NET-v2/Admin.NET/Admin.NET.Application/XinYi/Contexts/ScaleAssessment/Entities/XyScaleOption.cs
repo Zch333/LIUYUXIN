@@ -16,6 +16,7 @@ namespace Admin.NET.Application;
 /// 每个选项的分值在提交时由后端重新计算，不信任前端传入值。
 /// </summary>
 [SugarTable("xy_scale_option", "心忆轻训量表选项表")]
+[SugarIndex("idx_xy_scale_option_question", nameof(QuestionId), OrderByType.Asc)]
 public class XyScaleOption : EntityBaseTenantOrgDel
 {
     /// <summary>

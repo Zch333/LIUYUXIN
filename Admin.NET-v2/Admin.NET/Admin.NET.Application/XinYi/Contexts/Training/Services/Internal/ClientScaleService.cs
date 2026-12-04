@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Admin.NET.Core.Service;
 using Furion.FriendlyException;
@@ -87,17 +88,26 @@ public sealed class ClientScaleService : ITransient
                         .DefaultIfEmpty(null)
                         .Max()));
 
-        // 量表配置为共享目录：ClearFilter 避免 Self/CreateUserId 把种子量表滤空
-        var scales = await _scaleRep.AsQueryable().ClearFilter().Where(u => u.IsEnabled && u.IsDelete == false).ToListAsync();
+        // 量表目录与题数为只读元数据，走 30s L1 缓存（后台增改删量表时即时失效）
+        var (scales, questionCounts) = await XyMetadataCache.GetOrAddAsync(
+            "xy:meta:scale:enabled_catalog",
+            async () =>
+            {
+                var enabledScales = await _scaleRep.AsQueryable().ClearFilter()
+                    .Where(u => u.IsEnabled && u.IsDelete == false)
+                    .ToListAsync();
+                if (enabledScales.Count == 0)
+                    return (enabledScales, new Dictionary<long, int>());
+                var ids = enabledScales.Select(u => u.Id).ToList();
+                var counts = (await _scaleAnswerRep.Context.Queryable<XyScaleQuestion>().ClearFilter()
+                        .Where(u => ids.Contains(u.ScaleId))
+                        .GroupBy(u => u.ScaleId)
+                        .Select(u => new { u.ScaleId, Count = SqlFunc.AggregateCount(u.Id) })
+                        .ToListAsync())
+                    .ToDictionary(u => u.ScaleId, u => u.Count);
+                return (enabledScales, counts);
+            });
         if (scales.Count == 0) return new List<XyClientScaleTodoOutput>();
-
-        var scaleIds = scales.Select(u => u.Id).ToList();
-        var questionCounts = (await _scaleAnswerRep.Context.Queryable<XyScaleQuestion>().ClearFilter()
-                .Where(u => scaleIds.Contains(u.ScaleId))
-                .GroupBy(u => u.ScaleId)
-                .Select(u => new { u.ScaleId, Count = SqlFunc.AggregateCount(u.Id) })
-                .ToListAsync())
-            .ToDictionary(u => u.ScaleId, u => u.Count);
 
         // 逐量表交 XyScaleScheduler 纯函数解析待做时点，无待做时点的量表自然过滤
         return scales
@@ -130,55 +140,76 @@ public sealed class ClientScaleService : ITransient
     public async Task<XyClientScaleDetailOutput> ScaleDetail(long id)
     {
         var participant = await _gate.RequireStudentAccess();
-        // 门控：量表不存在或未启用即 Fail Fast，不向学生端下发失效题目
-        var scale = await _scaleRep.AsQueryable().ClearFilter()
-            .Where(u => u.Id == id && u.IsDelete == false)
-            .Take(1).ToListAsync();
-        if (scale.Count == 0) throw Oops.Oh("量表不存在");
-        if (!scale[0].IsEnabled) throw Oops.Oh("量表未启用");
+        return await XyMetadataCache.GetOrAddAsync($"xy:meta:scale:detail:{id}", async () =>
+        {
+            // 门控：量表不存在或未启用即 Fail Fast，不向学生端下发失效题目
+            var scale = await _scaleRep.AsQueryable().ClearFilter()
+                .Where(u => u.Id == id && u.IsDelete == false)
+                .Take(1).ToListAsync();
+            if (scale.Count == 0) throw Oops.Oh("量表不存在");
+            if (!scale[0].IsEnabled) throw Oops.Oh("量表未启用");
 
-        var questions = await _scaleQuestionRep.AsQueryable().ClearFilter()
-            .Where(u => u.ScaleId == id)
-            .OrderBy(u => u.SortNo)
-            .ToListAsync();
-
-        var questionIds = questions.Select(u => u.Id).ToList();
-        var options = questionIds.Count == 0 ? new List<XyScaleOption>() :
-            await _scaleOptionRep.AsQueryable().ClearFilter()
-                .Where(u => questionIds.Contains(u.QuestionId))
+            var questions = await _scaleQuestionRep.AsQueryable().ClearFilter()
+                .Where(u => u.ScaleId == id)
                 .OrderBy(u => u.SortNo)
                 .ToListAsync();
 
-        return new XyClientScaleDetailOutput
-        {
-            ScaleId = scale[0].Id,
-            Name = scale[0].Name,
-            Code = scale[0].Code,
-            Version = scale[0].Version,
-            // 非诊断化红线：作答引导语限定训练反馈与自我观察，不构成医学诊断
-            Instruction = "请根据最近一段时间的真实感受作答。本测评仅用于训练反馈和自我观察，不构成医学诊断。",
-            Questions = questions.Select(q => new XyClientScaleQuestionOutput
+            var questionIds = questions.Select(u => u.Id).ToList();
+            var options = questionIds.Count == 0 ? new List<XyScaleOption>() :
+                await _scaleOptionRep.AsQueryable().ClearFilter()
+                    .Where(u => questionIds.Contains(u.QuestionId))
+                    .OrderBy(u => u.SortNo)
+                    .ToListAsync();
+            var optionsByQuestion = options.ToLookup(o => o.QuestionId);
+
+            return new XyClientScaleDetailOutput
             {
-                QuestionId = q.Id,
-                SortNo = q.SortNo,
-                QuestionText = q.QuestionText,
-                Dimension = q.Dimension,
-                Options = options.Where(o => o.QuestionId == q.Id).Select(o => new XyClientScaleOptionOutput
+                ScaleId = scale[0].Id,
+                Name = scale[0].Name,
+                Code = scale[0].Code,
+                Version = scale[0].Version,
+                // 非诊断化红线：作答引导语限定训练反馈与自我观察，不构成医学诊断
+                Instruction = "请根据最近一段时间的真实感受作答。本测评仅用于训练反馈和自我观察，不构成医学诊断。",
+                Questions = questions.Select(q => new XyClientScaleQuestionOutput
                 {
-                    OptionId = o.Id,
-                    OptionText = o.OptionText,
-                    Score = o.Score,
-                    SortNo = o.SortNo
+                    QuestionId = q.Id,
+                    SortNo = q.SortNo,
+                    QuestionText = q.QuestionText,
+                    Dimension = q.Dimension,
+                    Options = optionsByQuestion[q.Id].Select(o => new XyClientScaleOptionOutput
+                    {
+                        OptionId = o.Id,
+                        OptionText = o.OptionText,
+                        Score = o.Score,
+                        SortNo = o.SortNo
+                    }).ToList()
                 }).ToList()
-            }).ToList()
-        };
+            };
+        });
     }
 
     /// <summary>
     /// 被试提交心理测量量表答卷，自动计算量表总得分，并驱动被试流转阶段（如T0基线完成升级至正式训练）。
     /// UnitOfWork 由门面 HTTP 方法承载。
     /// </summary>
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ScaleSubmitLocks = new();
+
     public async Task<long> SubmitScale(XyScaleSubmitInput input)
+    {
+        var lockKey = $"{_userManager.UserId}:{input.ScaleId}:{(int)input.TimePoint}";
+        var gate = ScaleSubmitLocks.GetOrAdd(lockKey, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            return await SubmitScaleCore(input);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<long> SubmitScaleCore(XyScaleSubmitInput input)
     {
         var participant = await _gate.RequireSignedParticipant();
         // 入参门控：空答卷直接 Fail Fast；身份门控要求已签署知情同意（RequireSignedParticipant）

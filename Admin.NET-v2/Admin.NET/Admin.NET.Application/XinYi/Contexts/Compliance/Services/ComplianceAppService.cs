@@ -1,3 +1,4 @@
+using Admin.NET.Core.Service;
 using System.ComponentModel;
 using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
@@ -35,6 +36,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyRiskAlert> _riskAlertRep;
     private readonly SqlSugarRepository<XyDataLock> _dataLockRep;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SysCacheService _sysCacheService;
+    private readonly SysOnlineUserService _sysOnlineUserService;
     private readonly ILogger<ComplianceAppService> _logger;
 
     public ComplianceAppService(
@@ -55,6 +58,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyRiskAlert> riskAlertRep,
         SqlSugarRepository<XyDataLock> dataLockRep,
         IServiceScopeFactory scopeFactory,
+        SysCacheService sysCacheService,
+        SysOnlineUserService sysOnlineUserService,
         ILogger<ComplianceAppService> logger)
     {
         _userManager = userManager;
@@ -74,6 +79,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         _riskAlertRep = riskAlertRep;
         _dataLockRep = dataLockRep;
         _scopeFactory = scopeFactory;
+        _sysCacheService = sysCacheService;
+        _sysOnlineUserService = sysOnlineUserService;
         _logger = logger;
     }
 
@@ -547,6 +554,8 @@ public class ComplianceAppService : IDynamicApiController, ITransient
                     .ExecuteCommandAsync();
                 request.Status = XyReviewStatusEnum.Completed;
                 await _dataRequestRep.AsUpdateable(request).UpdateColumns(u => u.Status).ExecuteCommandAsync();
+                // PIPL 撤回即生效：同步吊销在线会话并拉黑活跃 Token，杜绝僵尸会话窗口
+                await RevokeActiveUserSessionAsync(participant.UserId, "PIPL-Withdraw");
                 // 退出生效留痕：审计写明"已停用训练计划"，证明退出申请不仅改了状态位、连带停用了数据产生通道
                 await WriteComplianceAudit("DataRequestWithdrawEffective", participant.Id, participant.ProjectId,
                     $"退出研究申请已生效并停用个人训练计划：RequestId={request.Id}, Remark={remark}");
@@ -637,6 +646,23 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .SetColumns(u => u.Status == StatusEnum.Disable)
             .Where(u => u.Id == originalUserId)
             .ExecuteCommandAsync();
+
+        // PIPL 擦除即生效：立即拉黑活跃 Token 并强制在线连接下线
+        await RevokeActiveUserSessionAsync(originalUserId, "PIPL-Delete");
+    }
+
+    private async Task RevokeActiveUserSessionAsync(long userId, string reason)
+    {
+        if (userId <= 0) return;
+        _sysCacheService.Set($"{CacheConst.KeyBlacklist}{userId}", $"{reason}:{DateTime.UtcNow:O}");
+        try
+        {
+            await _sysOnlineUserService.ForceOffline(userId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "PIPL 强制下线通知忽略（用户可能无活跃 SignalR 连接）：UserId={UserId}", userId);
+        }
     }
 
     // 审计留痕用客户端 IP 溯源：IP 是下载日志的定位依据，必须取自服务端受信链路，客户端无法伪造

@@ -12,6 +12,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：[Required] 约束数据库 DDL 非空，[MaxLength] 约束字段长度。
 /// </summary>
 [SugarTable("xy_training_plan", "心忆轻训训练计划表")]
+[SugarIndex("idx_xy_plan_part_enabled", nameof(ParticipantId), OrderByType.Asc, nameof(IsEnabled), OrderByType.Asc)]
 public class XyTrainingPlan : EntityBaseTenantOrgDel
 {
     /// <summary>

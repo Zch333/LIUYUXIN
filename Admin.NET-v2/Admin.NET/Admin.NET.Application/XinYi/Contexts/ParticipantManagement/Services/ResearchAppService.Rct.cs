@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
@@ -11,6 +12,9 @@ namespace Admin.NET.Application;
 /// </summary>
 public partial class ResearchAppService
 {
+    private static readonly ConcurrentDictionary<long, SemaphoreSlim> RctProjectLocks = new();
+
+
     /// <summary>
     /// 获取指定科研项目下的 RCT 分组列表及当前组的被试样本登记计数。
     /// </summary>
@@ -204,6 +208,20 @@ public partial class ResearchAppService
     // 分层随机化的核心写路径：区组内独立洗牌、种子确定性、比例加权槽，全程在事务内完成。
     public async Task<XyRctBalanceReportOutput> Randomize(XyRctRandomizeInput input)
     {
+        var gate = RctProjectLocks.GetOrAdd(input.ProjectId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            return await RandomizeCore(input);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<XyRctBalanceReportOutput> RandomizeCore(XyRctRandomizeInput input)
+    {
         // 数据范围守卫：随机化必须限定在研究者被授权的项目内。
         await EnsureResearchProjectAccess(input.ProjectId);
         // 锁库守卫：已锁库项目的分配结构属于冻结数据，禁止重洗。
@@ -299,9 +317,24 @@ public partial class ResearchAppService
     /// </summary>
     /// <param name="input">包含项目Id</param>
     [HttpPost("rct/lock"), DisplayName("心忆轻训锁定RCT分组")]
+    [UnitOfWork]
     [XyAuthorize(XyRole.ResearchManager)]
     // 分组锁定是盲态保护的终点动作：锁定后组配置与再随机被永久禁绝，契合 GCP 规范。
     public async Task LockRct(XyIdInput input)
+    {
+        var gate = RctProjectLocks.GetOrAdd(input.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            await LockRctCore(input);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task LockRctCore(XyIdInput input)
     {
         // 数据范围守卫：锁定动作同样限定在授权项目内。
         await EnsureResearchProjectAccess(input.Id);

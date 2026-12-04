@@ -1,5 +1,5 @@
 <template>
-	<TrainingShell title="注意力打卡：情绪 Stroop" @exit="router.push('/xinyi/client/today')">
+	<TrainingShell title="注意力打卡：情绪 Stroop" @exit="exitTraining">
 		<InstructionPanel
 			v-if="stage === 'intro'"
 			title="颜色判断"
@@ -18,23 +18,20 @@
 			]"
 			:notices="['请使用物理键盘 D/F/J/K 作答。', '结果只用于训练反馈和自我观察，不构成诊断。']"
 			practice-text="练习模式"
-			@start="start"
-			@practice="startPractice"
+			@start="startMode(false)"
+			@practice="startMode(true)"
 		/>
 		<Countdown v-else-if="stage === 'countdown'" @done="run" />
 		<div v-else-if="stage === 'running'" class="training-stage">
 			<StimulusStage :content="stimulus.word" :color="stimulus.color" />
 			<ResponseHint>D红 F蓝 J绿 K黄</ResponseHint>
 		</div>
-		<FeedbackPanel v-else :total="summary.totalTrialsCount" :correct="summary.correctTrialsCount" :average-reaction-time="summary.averageReactionTime" @done="router.push('/xinyi/client/today')" />
+		<FeedbackPanel v-else :total="summary.totalTrialsCount" :correct="summary.correctTrialsCount" :average-reaction-time="summary.averageReactionTime" @done="exitTraining" />
 	</TrainingShell>
 </template>
 
 <script lang="ts" setup name="xinyiTrainingStroop">
-import { onBeforeUnmount, reactive, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
-import { useXinyiTraining } from '/@/stores/xinyiTraining';
+import { reactive, ref } from 'vue';
 import { xinyiApi, type XinyiRecord } from '/@/api/xinyi';
 import TrainingShell from '/@/training-engine/components/TrainingShell.vue';
 import InstructionPanel from '/@/training-engine/components/InstructionPanel.vue';
@@ -43,78 +40,46 @@ import StimulusStage from '/@/training-engine/components/StimulusStage.vue';
 import ResponseHint from '/@/training-engine/components/ResponseHint.vue';
 import FeedbackPanel from '/@/training-engine/components/FeedbackPanel.vue';
 import { buildStroopTrials } from '/@/training-engine/tasks/emotional-stroop';
-import { createQualityState } from '/@/training-engine/core/quality-control';
 import { TrialPool } from '/@/training-engine/core/object-pool';
 import { runKeyTrial } from '/@/training-engine/core/trial-runner';
 import { summarizeTrials } from '/@/training-engine/core/scoring';
-import { enterFullscreen, exitFullscreen } from '/@/training-engine/runtime/fullscreen';
-import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import { finishTrainingSession, parseTaskParams, readNumberParam, startTrainingSession, trainingSeed, type TrainingSessionContext } from '/@/training-engine/runtime/session';
+import { readNumberParam, trainingSeed, type TrainingSessionContext } from '/@/training-engine/runtime/session';
+import { useTrainingLifecycle } from '/@/training-engine/runtime/useTrainingLifecycle';
 
-const router = useRouter();
-const route = useRoute();
-const trainingStore = useXinyiTraining();
+const { quality, beginSession, finishAndSync, abortSession, exitTraining } = useTrainingLifecycle({ taskType: 2 });
 const stage = ref<'intro' | 'countdown' | 'running' | 'feedback'>('intro');
 const stimulus = reactive({ word: '', color: '#fff' });
-const quality = reactive(createQualityState());
 const summary = reactive({ totalTrialsCount: 0, correctTrialsCount: 0, averageReactionTime: 0 });
-const taskConfig = reactive({ totalTrials: 20, stimulusMs: 500, responseWindowMs: 1600, isiMs: 500 });
-let session: TrainingSessionContext | undefined;
+const defaultConfig = { totalTrials: 20, stimulusMs: 500, responseWindowMs: 1600, isiMs: 500 };
+const taskConfig = reactive({ ...defaultConfig });
 let currentTaskId: TrainingSessionContext['taskId'] | 0 = 0;
 let currentSeed = '';
 let neutralOnly = false;
-let disposeGuards: TrainingGuardsDispose | undefined;
 
-const defaultConfig = { totalTrials: 20, stimulusMs: 500, responseWindowMs: 1600, isiMs: 500 };
-const routeTaskId = () => route.query.taskId ?? 0;
-
-const resetGuards = () => {
-	disposeGuards?.();
-	disposeGuards = undefined;
-	Object.assign(quality, createQualityState());
+const shouldUseNeutralOnly = async () => {
+	const me = (await xinyiApi.me()) as XinyiRecord;
+	const riskLevel = Number(((me.participant ?? {}) as XinyiRecord).riskLevel ?? 0);
+	return Number.isFinite(riskLevel) && riskLevel >= 1;
 };
 
 const startMode = async (practice: boolean) => {
-	resetGuards();
 	try {
-		session = practice ? undefined : await startTrainingSession(2, routeTaskId());
+		const { session, params } = await beginSession(practice);
 		currentTaskId = session?.taskId ?? 0;
 		Object.assign(taskConfig, defaultConfig);
-		const params = parseTaskParams(session?.paramsJson);
-		applyTaskConfig(session?.paramsJson);
+		taskConfig.totalTrials = readNumberParam(params, ['totalTrials', 'trialCount'], taskConfig.totalTrials);
+		taskConfig.stimulusMs = readNumberParam(params, ['stimulusMs', 'stimulusDurationMs'], taskConfig.stimulusMs);
+		taskConfig.responseWindowMs = readNumberParam(params, ['responseWindowMs'], taskConfig.responseWindowMs);
+		taskConfig.isiMs = readNumberParam(params, ['isiMs'], taskConfig.isiMs);
 		if (practice) taskConfig.totalTrials = Math.min(taskConfig.totalTrials, 8);
 		neutralOnly = practice ? false : await shouldUseNeutralOnly();
 		if (session?.recommendedDifficulty?.useNeutralStroop) neutralOnly = true;
 		currentSeed = trainingSeed(session, params, practice ? 'stroop:practice' : 'stroop');
-		if (session?.sessionId) trainingStore.start(session.sessionId);
-		else trainingStore.clear();
-		await enterFullscreen();
-		disposeGuards = attachTrainingGuards(quality);
 		stage.value = 'countdown';
 	} catch {
-		resetGuards();
-		await exitFullscreen();
 		stage.value = 'intro';
-		ElMessage.error('训练启动失败，请稍后重试');
+		await abortSession('训练启动失败，请稍后重试');
 	}
-};
-
-const shouldUseNeutralOnly = async () => {
-	const me = (await xinyiApi.me()) as XinyiRecord;
-	const participant = (me.participant ?? {}) as XinyiRecord;
-	const riskLevel = Number(participant.riskLevel ?? 0);
-	return Number.isFinite(riskLevel) && riskLevel >= 1;
-};
-
-const start = () => startMode(false);
-const startPractice = () => startMode(true);
-
-const applyTaskConfig = (paramsJson?: string) => {
-	const params = parseTaskParams(paramsJson);
-	taskConfig.totalTrials = readNumberParam(params, ['totalTrials', 'trialCount'], taskConfig.totalTrials);
-	taskConfig.stimulusMs = readNumberParam(params, ['stimulusMs', 'stimulusDurationMs'], taskConfig.stimulusMs);
-	taskConfig.responseWindowMs = readNumberParam(params, ['responseWindowMs'], taskConfig.responseWindowMs);
-	taskConfig.isiMs = readNumberParam(params, ['isiMs'], taskConfig.isiMs);
 };
 
 const run = async () => {
@@ -144,25 +109,13 @@ const run = async () => {
 		}
 		const trials = pool.snapshot();
 		Object.assign(summary, summarizeTrials(trials));
-		trainingStore.setTrials(trials);
-		trainingStore.addQualityEvent({ ...quality });
-		if (session?.sessionId) {
-			const uploaded = await finishTrainingSession(session, trials, { ...quality });
-			if (!uploaded) ElMessage.warning('训练数据已暂存，将在网络恢复后重试同步');
-		}
+		await finishAndSync(trials, { ...quality });
 		stage.value = 'feedback';
 	} catch {
-		resetGuards();
-		await exitFullscreen();
 		stage.value = 'intro';
-		ElMessage.error('训练过程异常，请返回今日任务后重试');
+		await abortSession('训练过程异常，请返回今日任务后重试');
 	}
 };
-
-onBeforeUnmount(() => {
-	resetGuards();
-	void exitFullscreen();
-});
 </script>
 
 <style scoped>

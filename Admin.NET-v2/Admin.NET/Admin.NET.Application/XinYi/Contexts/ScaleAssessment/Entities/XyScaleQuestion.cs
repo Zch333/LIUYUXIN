@@ -12,6 +12,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：[SugarTable] + [Required] + [MaxLength] 组合注解同时控制 ORM 映射和数据验证。
 /// </summary>
 [SugarTable("xy_scale_question", "心忆轻训量表题目表")]
+[SugarIndex("idx_xy_scale_question_scale", nameof(ScaleId), OrderByType.Asc)]
 public class XyScaleQuestion : EntityBaseTenantOrgDel
 {
     /// <summary>

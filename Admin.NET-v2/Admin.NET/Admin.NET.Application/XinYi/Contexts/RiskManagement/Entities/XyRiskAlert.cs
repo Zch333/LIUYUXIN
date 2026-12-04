@@ -7,6 +7,8 @@ namespace Admin.NET.Application;
 /// 一旦被试提交量表触发规则，自动在此表落地一条待处理的警报，同时推送给指定老师。
 /// </summary>
 [SugarTable("xy_risk_alert", "心忆轻训风险预警表")]
+[SugarIndex("idx_xy_risk_alert_part_status", nameof(ParticipantId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
+[SugarIndex("idx_xy_risk_alert_level_time", nameof(RiskLevel), OrderByType.Asc, nameof(CreateTime), OrderByType.Asc)]
 public class XyRiskAlert : EntityBaseTenantOrgDel
 {
     /// <summary>

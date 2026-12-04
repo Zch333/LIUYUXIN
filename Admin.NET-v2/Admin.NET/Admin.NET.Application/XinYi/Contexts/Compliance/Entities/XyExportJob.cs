@@ -7,6 +7,8 @@ namespace Admin.NET.Application;
 /// 为符合知情同意和GCP伦理安全规范，任何项目导出必须生成此记录，由合规审批人授权后执行。
 /// </summary>
 [SugarTable("xy_export_job", "心忆轻训导出任务表")]
+[SugarIndex("idx_xy_export_job_status_lease", nameof(Status), OrderByType.Asc, nameof(LeaseUntil), OrderByType.Asc)]
+[SugarIndex("idx_xy_export_job_proj_status", nameof(ProjectId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
 public class XyExportJob : EntityBaseTenantOrgDel
 {
     /// <summary>

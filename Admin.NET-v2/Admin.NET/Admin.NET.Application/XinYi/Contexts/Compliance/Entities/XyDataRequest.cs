@@ -7,6 +7,7 @@ namespace Admin.NET.Application;
 /// 用于满足 GDPR/中国数据安全法 等"被遗忘权"和"知情权"合规性要求。
 /// </summary>
 [SugarTable("xy_data_request", "心忆轻训个人数据申请表")]
+[SugarIndex("idx_xy_data_req_part_status", nameof(ParticipantId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
 public class XyDataRequest : EntityBaseTenantOrgDel
 {
     /// <summary>

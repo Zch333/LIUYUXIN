@@ -283,12 +283,24 @@ public class XyExportJobWorker : IJob
         var watermarkKey = XyExportFileStore.ResolveWatermarkKey();
         var activeKey = XyExportKeyRing.ResolveActiveKey();
 
-        var rows = await BuildDatasetRows(db, job, pseudonymKey, stoppingToken);
-
         var relativeDirectory = job.ProjectId.ToString(CultureInfo.InvariantCulture);
         // 审阅报告 review-2 P1-文件竞争：文件名携带不可预测且唯一的 AttemptId，
         // 两个执行实例不可能写出同一路径；孤儿文件清理也只可能删到本次 Attempt 的产物。
         var fileName = $"xy_export_{job.Id}_{SafeFilePart(job.DatasetType)}_{DateTime.Now:yyyyMMddHHmmss}_{attemptId:N}.csv";
+
+        // 大体量 Trial 明细采用键集游标流式直写加密管道，堆内存恒定 O(1)
+        if (string.Equals(job.DatasetType, "trials", StringComparison.OrdinalIgnoreCase))
+        {
+            return await XyExportFileStore.WriteExportV3Async(
+                relativeDirectory,
+                fileName,
+                activeKey,
+                (plainOutput, ct) => WriteTrialDatasetCsvStreamingAsync(db, plainOutput, job, pseudonymKey, watermarkKey, ct),
+                stoppingToken,
+                BuildAssociatedData(job));
+        }
+
+        var rows = await BuildDatasetRows(db, job, pseudonymKey, stoppingToken);
         return await XyExportFileStore.WriteExportV3Async(
             relativeDirectory,
             fileName,
@@ -305,6 +317,122 @@ public class XyExportJobWorker : IJob
     /// 水印 HMAC 用 IncrementalHash 随写入增量计算——与 XyPseudonym.ComputeWatermark
     /// 对同一 UTF-8 字节序列的 HMAC-SHA256 语义一致（BOM 不参与签名）。
     /// </summary>
+
+    /// <summary>
+    /// 键集游标（Keyset Pagination）流式导出 Trial 明细直写加密管道：
+    /// 每批仅加载 2,000 行并实时编码写入 AES-GCM 管道与 IncrementalHash 水印器，彻底消除大项目 OOM 风险。
+    /// </summary>
+    private static async Task WriteTrialDatasetCsvStreamingAsync(
+        ISqlSugarClient db, Stream plainOutput, XyExportJob job, byte[] pseudonymKey, byte[] watermarkKey, CancellationToken cancellationToken)
+    {
+        var totalCount = await db.Queryable<XyTrainingTrial>()
+            .LeftJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id)
+            .Where((t, s) => s.ProjectId == job.ProjectId)
+            .CountAsync(cancellationToken);
+        if (totalCount > MaxExportRows)
+            throw new InvalidOperationException($"Trial export row count {totalCount} exceeds the per-job limit {MaxExportRows}. Split the export by time range.");
+
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var plainBytes = 0L;
+        using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, watermarkKey);
+        await plainOutput.WriteAsync(XyExportFileStore.CsvBom, cancellationToken);
+
+        async Task WriteLineAsync(string line, bool signed)
+        {
+            var bytes = encoding.GetBytes(line);
+            if (signed) hmac.AppendData(bytes);
+            plainBytes += bytes.Length;
+            if (plainBytes > MaxExportPlainBytes)
+                throw new InvalidOperationException(
+                    $"Export plain payload exceeds the per-job limit {MaxExportPlainBytes} bytes. Split the export by time range.");
+            await plainOutput.WriteAsync(bytes, cancellationToken);
+        }
+
+        if (totalCount == 0)
+        {
+            await WriteLineAsync("Empty\r\n", signed: true);
+        }
+        else
+        {
+            const int batchSize = 2000;
+            var lastId = 0L;
+            List<string>? headers = null;
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var batch = await db.Queryable<XyTrainingTrial>()
+                    .LeftJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id)
+                    .LeftJoin<XyParticipant>((t, s, p) => t.ParticipantId == p.Id)
+                    .Where((t, s, p) => s.ProjectId == job.ProjectId && t.Id > lastId)
+                    .OrderBy((t, s, p) => t.Id)
+                    .Select((t, s, p) => new
+                    {
+                        t.Id, t.SessionId, t.ParticipantId, p.ParticipantNo, t.TaskId, t.TrialIndex,
+                        t.TrialType, t.StimulusId, t.DifficultyLevel, t.StimulusType,
+                        t.ScheduledShowTime, t.ActualShowTime, t.TimingErrorMs, t.ResponseTime,
+                        t.ReactionTimeMs, t.IsCorrect, t.IsTimeout, t.IsFocusLost,
+                        t.IsVisibilityHidden, t.IsFullscreenExit, t.IsLongFrame,
+                        t.IsValidTrial, t.InvalidReason
+                    })
+                    .Take(batchSize)
+                    .ToListAsync(cancellationToken);
+
+                if (batch.Count == 0) break;
+                lastId = batch[^1].Id;
+
+                var rawBatchRows = batch.Select(u => Row(
+                    ("TrialKey", XyPseudonym.Compute(pseudonymKey, "trial", job.ProjectId, u.Id)),
+                    ("SessionKey", XyPseudonym.Compute(pseudonymKey, "session", job.ProjectId, u.SessionId)),
+                    ("SubjectKey", XyPseudonym.Compute(pseudonymKey, "participant", job.ProjectId, u.ParticipantId)),
+                    ("ParticipantNo", u.ParticipantNo),
+                    ("TaskId", u.TaskId),
+                    ("TrialIndex", u.TrialIndex),
+                    ("TrialType", u.TrialType),
+                    ("StimulusId", u.StimulusId),
+                    ("DifficultyLevel", u.DifficultyLevel),
+                    ("StimulusType", u.StimulusType),
+                    ("ScheduledShowTime", u.ScheduledShowTime),
+                    ("ActualShowTime", u.ActualShowTime),
+                    ("TimingErrorMs", u.TimingErrorMs),
+                    ("ResponseTime", u.ResponseTime),
+                    ("ReactionTimeMs", u.ReactionTimeMs),
+                    ("IsCorrect", u.IsCorrect),
+                    ("IsTimeout", u.IsTimeout),
+                    ("IsFocusLost", u.IsFocusLost),
+                    ("IsVisibilityHidden", u.IsVisibilityHidden),
+                    ("IsFullscreenExit", u.IsFullscreenExit),
+                    ("IsLongFrame", u.IsLongFrame),
+                    ("IsValidTrial", u.IsValidTrial),
+                    ("InvalidReason", u.InvalidReason)
+                )).ToList();
+
+                var sanitizedBatch = XyExportFieldPolicy.ApplyPolicy(
+                    rawBatchRows, XyExportFieldPolicy.Trials, XyExportPurpose.ResearchDeidentified);
+
+                foreach (var row in sanitizedBatch)
+                {
+                    if (headers is null)
+                    {
+                        headers = row.Keys.ToList();
+                        await WriteLineAsync(string.Join(",", headers.Select(XyCsvSanitizer.Escape)) + "\r\n", signed: true);
+                    }
+
+                    await WriteLineAsync(string.Join(",", headers.Select(header =>
+                        XyCsvSanitizer.Escape(row.TryGetValue(header, out var value) ? FormatCell(value) : string.Empty))) + "\r\n", signed: true);
+                }
+
+                if (batch.Count < batchSize) break;
+            }
+        }
+
+        var watermarkHash = Convert.ToHexString(hmac.GetHashAndReset()).ToLowerInvariant();
+        foreach (var line in BuildWatermarkLines(job, watermarkHash))
+            await WriteLineAsync(line, signed: false);
+
+        await plainOutput.FlushAsync(cancellationToken);
+    }
+
     private static async Task WriteDatasetCsvAsync(
         Stream plainOutput, List<Dictionary<string, object>> rows, XyExportJob job, byte[] watermarkKey, CancellationToken cancellationToken)
     {

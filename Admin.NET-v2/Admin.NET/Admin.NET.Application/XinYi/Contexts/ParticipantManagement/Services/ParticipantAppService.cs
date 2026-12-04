@@ -202,9 +202,16 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         var participants = await GetLifecycleParticipants(input);
         var outputs = new List<XyAccountProvisionOutput>();
 
+        var userIds = participants.Select(u => u.UserId).Distinct().ToList();
+        var userMap = userIds.Count == 0
+            ? new Dictionary<long, SysUser>()
+            : (await _sysUserRep.AsQueryable().Where(u => userIds.Contains(u.Id)).ToListAsync())
+                .ToDictionary(u => u.Id);
+
         foreach (var participant in participants)
         {
-            var user = await _sysUserRep.GetByIdAsync(participant.UserId) ?? throw Oops.Oh($"被试{participant.ParticipantNo}关联账号不存在");
+            if (!userMap.TryGetValue(participant.UserId, out var user))
+                throw Oops.Oh($"被试{participant.ParticipantNo}关联账号不存在");
 
             // 调用 Admin.NET 核心服务重置密码，返回新生成的明文密码
             var password = await _sysUserService.ResetPwd(new ResetPwdUserInput { Id = participant.UserId });

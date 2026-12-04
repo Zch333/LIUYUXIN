@@ -7,6 +7,7 @@ namespace Admin.NET.Application;
 /// 心忆轻训知情同意书正式签署记录实体（映射表 xy_consent_record）。
 /// </summary>
 [SugarTable("xy_consent_record", "心忆轻训知情同意签署记录表")]
+[SugarIndex("idx_xy_consent_part_tpl", nameof(ParticipantId), OrderByType.Asc, nameof(TemplateId), OrderByType.Asc)]
 public class XyConsentRecord : EntityBaseTenantOrgDel
 {
     [SugarColumn(ColumnDescription = "被试Id")]

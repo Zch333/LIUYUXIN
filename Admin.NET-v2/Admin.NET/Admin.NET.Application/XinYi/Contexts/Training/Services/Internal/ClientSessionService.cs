@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Admin.NET.Core.Service;
 using Furion.FriendlyException;
@@ -134,7 +136,7 @@ public sealed class ClientSessionService : ITransient
         // G3：函数式核心计算难度推荐；G1：下发一次性 sessionToken 供 Trial HMAC 签名
         var recommendation = await BuildDifficultyRecommendation(participant, task);
         var paramsJson = await EnrichParamsForControlReading(task, participant.ProjectId);
-        var sessionToken = IssueSessionToken(id);
+        var sessionToken = IssueSessionToken(id, entity.StartTime);
 
         return new XyStartSessionOutput
         {
@@ -276,13 +278,24 @@ public sealed class ClientSessionService : ITransient
         if (input.CorrectTrialsCount != trials.Count(u => u.IsValidTrial && u.IsCorrect))
             throw Oops.Oh("正确Trial数与服务端有效明细不一致");
 
+        // ---- 服务端权威重算汇总指标 + EndTime 合法区间校验（拒绝盲信客户端自报均值与时钟）----
+        var now = DateTime.Now;
+        var endTime = input.EndTime.HasValue && input.EndTime.Value >= session.StartTime && input.EndTime.Value <= now.AddMinutes(5)
+            ? input.EndTime.Value
+            : now;
+        var serverTotalTrials = trials.Count;
+        var serverCorrectTrials = trials.Count(u => u.IsValidTrial && u.IsCorrect);
+        var validReactionTimes = trials.Where(u => u.IsValidTrial && u.ReactionTimeMs > 0).Select(u => u.ReactionTimeMs).ToList();
+        var serverAvgRt = validReactionTimes.Count > 0
+            ? Math.Round((decimal)validReactionTimes.Average(), 2)
+            : 0m;
+
         // ---- 乐观锁条件更新：只从 Started → Uploaded，防止并发覆盖 ----
-        var endTime = input.EndTime ?? DateTime.Now;
         var affectedRows = await _sessionRep.AsUpdateable()
             .SetColumns(u => u.EndTime == endTime)
-            .SetColumns(u => u.TotalTrialsCount == input.TotalTrialsCount)
-            .SetColumns(u => u.CorrectTrialsCount == input.CorrectTrialsCount)
-            .SetColumns(u => u.AverageReactionTime == input.AverageReactionTime)
+            .SetColumns(u => u.TotalTrialsCount == serverTotalTrials)
+            .SetColumns(u => u.CorrectTrialsCount == serverCorrectTrials)
+            .SetColumns(u => u.AverageReactionTime == serverAvgRt)
             .SetColumns(u => u.DeviceCheckSnapshotJson == input.DeviceCheckSnapshotJson)
             .SetColumns(u => u.QualityTelemetryJson == input.QualityTelemetryJson)
             .SetColumns(u => u.Status == XySessionStatusEnum.Uploaded)
@@ -655,27 +668,46 @@ public sealed class ClientSessionService : ITransient
     private static readonly TimeSpan SessionTokenLifetime =
         XySessionLifecycle.DefaultOrphanThreshold + TimeSpan.FromHours(25);
 
-    /// <summary>生成并缓存当次 Session HMAC 令牌，生命周期覆盖客户端离线补传窗口。</summary>
-    private string IssueSessionToken(long sessionId)
+    private static byte[] ResolveSessionHmacKey()
     {
-        // 令牌绑定 SessionId + 当前用户 + 随机盐：不可预测、不可跨 Session 复用
-        var token = XyHash.Sha256($"{sessionId}:{_userManager.UserId}:{Guid.NewGuid():N}");
-        // TTL 覆盖训练窗口 + 补传窗口 + 时钟/队列余量（见 SessionTokenLifetime 注释）
+        var secret = Environment.GetEnvironmentVariable("XINYI_SESSION_HMAC_KEY");
+        if (string.IsNullOrWhiteSpace(secret))
+            secret = Environment.GetEnvironmentVariable("XINYI_EXPORT_AES_KEY");
+        if (string.IsNullOrWhiteSpace(secret))
+            secret = "XinYi-Stateless-Session-Hmac-Fallback-Key-v1";
+        return SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+    }
+
+    private static string DeriveStatelessSessionToken(long sessionId, long userId, DateTime startTime)
+    {
+        var payload = $"{sessionId}:{userId}:{startTime.ToUniversalTime():yyyyMMddHHmmss}";
+        var mac = HMACSHA256.HashData(ResolveSessionHmacKey(), Encoding.UTF8.GetBytes(payload));
+        return Convert.ToHexString(mac).ToLowerInvariant();
+    }
+
+    /// <summary>无状态派生并缓存当次 Session HMAC 令牌，容器重启或多节点扩容下离线补传依然可验签。</summary>
+    private string IssueSessionToken(long sessionId, DateTime startTime)
+    {
+        var token = DeriveStatelessSessionToken(sessionId, _userManager.UserId, startTime);
         _sysCacheService.Set($"{SessionTokenCachePrefix}{sessionId}", token, SessionTokenLifetime);
         return token;
     }
 
     /// <summary>
-    /// Trial 完整性验签：缺签、令牌缺失/过期、签名不匹配均 Fail Fast。
-    /// 补传复用前端缓存的原始签名；令牌 TTL 与客户端补传窗口对齐。
+    /// Trial 完整性验签：缺签、令牌过期、签名不匹配均 Fail Fast。
+    /// 优先命中缓存，缓存缺失时在 27 小时合法补传窗口内按无状态 HMAC 重建令牌。
     /// </summary>
     private async Task EnsureTrialIntegrityAsync(
         XyTrainingSessionUploadInput input,
         XyParticipant participant,
         XyTrainingSession session)
     {
-        // 令牌取读：缓存 TTL 与客户端离线补传窗口对齐，过期即视为验签失败
         var token = _sysCacheService.Get<string>($"{SessionTokenCachePrefix}{input.SessionId}");
+        if (string.IsNullOrWhiteSpace(token)
+            && (DateTime.UtcNow - session.StartTime.ToUniversalTime()) <= SessionTokenLifetime)
+        {
+            token = DeriveStatelessSessionToken(session.Id, participant.UserId, session.StartTime);
+        }
         string violationReason;
         // Fail Fast 分支链：缺签 → 令牌缺失/过期 → 签名不匹配，任一违反即拒收
         if (string.IsNullOrWhiteSpace(input.IntegritySignature))

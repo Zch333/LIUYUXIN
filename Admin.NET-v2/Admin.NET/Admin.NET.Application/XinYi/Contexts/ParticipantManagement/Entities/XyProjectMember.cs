@@ -24,6 +24,7 @@ namespace Admin.NET.Application;
 /// RoleCode 是项目级角色（如 "PI"、"RA"），两者分层管理。
 /// </remarks>
 [SugarTable("xy_project_member", "心忆轻训项目成员表")]
+[SugarIndex("idx_xy_proj_member_proj_user", nameof(ProjectId), OrderByType.Asc, nameof(UserId), OrderByType.Asc)]
 public class XyProjectMember : EntityBaseTenantOrgDel
 {
     /// <summary>

@@ -14,6 +14,7 @@ namespace Admin.NET.Application;
 /// 本实体记录每次跟进的内容、方式和计划复查时间，形成完整的风险干预闭环。
 /// </summary>
 [SugarTable("xy_followup_record", "心忆轻训跟进记录表")]
+[SugarIndex("idx_xy_followup_part", nameof(ParticipantId), OrderByType.Asc)]
 public class XyFollowupRecord : EntityBaseTenantOrgDel
 {
     /// <summary>

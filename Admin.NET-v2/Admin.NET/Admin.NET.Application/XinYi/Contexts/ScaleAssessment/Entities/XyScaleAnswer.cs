@@ -15,6 +15,7 @@ namespace Admin.NET.Application;
 /// 即使将来量表选项分值调整，也能基于原始记录的 OptionId 追溯当时的实际得分。
 /// </summary>
 [SugarTable("xy_scale_answer", "心忆轻训量表答案明细表")]
+[SugarIndex("idx_xy_scale_answer_resp", nameof(ResponseId), OrderByType.Asc)]
 public class XyScaleAnswer : EntityBaseTenantOrgDel
 {
     /// <summary>

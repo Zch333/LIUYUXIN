@@ -15,6 +15,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：class 而非 record，因为 SqlSugar ORM 实体需要可变属性和无参构造函数。
 /// </summary>
 [SugarTable("xy_training_plan_item", "心忆轻训训练计划条目表")]
+[SugarIndex("idx_xy_plan_item_plan", nameof(PlanId), OrderByType.Asc)]
 public class XyTrainingPlanItem : EntityBaseTenantOrgDel
 {
     /// <summary>

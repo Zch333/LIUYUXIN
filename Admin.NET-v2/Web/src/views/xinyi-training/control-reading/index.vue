@@ -1,5 +1,5 @@
 <template>
-	<TrainingShell title="对照阅读" @exit="router.push('/xinyi/client/today')">
+	<TrainingShell title="对照阅读" @exit="exitTraining">
 		<InstructionPanel
 			v-if="stage === 'intro'"
 			title="阅读说明"
@@ -12,8 +12,8 @@
 			]"
 			:notices="['阅读内容与训练任务负荷量匹配，但不构成认知干预。']"
 			practice-text="预览模式"
-			@start="start"
-			@practice="startPractice"
+			@start="startMode(false)"
+			@practice="startMode(true)"
 		/>
 		<div v-else-if="stage === 'reading'" class="control-reading">
 			<h2>{{ taskConfig.title }}</h2>
@@ -28,41 +28,21 @@
 				我已认真阅读
 			</el-button>
 		</div>
-		<FeedbackPanel
-			v-else
-			:total="1"
-			:correct="1"
-			:average-reaction-time="summaryDurationMs"
-			@done="router.push('/xinyi/client/today')"
-		/>
+		<FeedbackPanel v-else :total="1" :correct="1" :average-reaction-time="summaryDurationMs" @done="exitTraining" />
 	</TrainingShell>
 </template>
 
 <script lang="ts" setup name="xinyiTrainingControlReading">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { useXinyiTraining } from '/@/stores/xinyiTraining';
 import TrainingShell from '/@/training-engine/components/TrainingShell.vue';
 import InstructionPanel from '/@/training-engine/components/InstructionPanel.vue';
 import FeedbackPanel from '/@/training-engine/components/FeedbackPanel.vue';
 import { now } from '/@/training-engine/core/clock';
-import { createQualityState, snapshotQuality } from '/@/training-engine/core/quality-control';
-import {
-	computeScrollDepth,
-	resolveControlReadingParams,
-} from '/@/training-engine/tasks/control-reading';
-import { attachTrainingGuards, type TrainingGuardsDispose } from '/@/training-engine/runtime/training-guards';
-import {
-	finishTrainingSession,
-	parseTaskParams,
-	startTrainingSession,
-	type TrainingSessionContext,
-} from '/@/training-engine/runtime/session';
+import { snapshotQuality } from '/@/training-engine/core/quality-control';
+import { computeScrollDepth, resolveControlReadingParams } from '/@/training-engine/tasks/control-reading';
+import { useTrainingLifecycle } from '/@/training-engine/runtime/useTrainingLifecycle';
 
-const router = useRouter();
-const route = useRoute();
-const trainingStore = useXinyiTraining();
 const stage = ref<'intro' | 'reading' | 'feedback'>('intro');
 const submitting = ref(false);
 const scrollEl = ref<HTMLElement | null>(null);
@@ -70,18 +50,21 @@ const scrollDepth = ref(0);
 const elapsedSec = ref(0);
 const summaryDurationMs = ref(0);
 const taskConfig = ref(resolveControlReadingParams());
-const quality = reactive(createQualityState());
-let session: TrainingSessionContext | undefined;
 let startedAt = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
-let disposeGuards: TrainingGuardsDispose | undefined;
-const isPractice = ref(false);
 
-const resetGuards = () => {
-	disposeGuards?.();
-	disposeGuards = undefined;
-	Object.assign(quality, createQualityState());
+const clearTimer = () => {
+	if (timer) {
+		clearInterval(timer);
+		timer = undefined;
+	}
 };
+
+const { quality, resetGuards, beginSession, finishAndSync, abortSession, exitTraining } = useTrainingLifecycle({
+	taskType: 6,
+	requireFullscreen: false,
+	onCleanup: clearTimer,
+});
 
 const paragraphs = computed(() =>
 	(taskConfig.value.content || '')
@@ -94,44 +77,22 @@ const canComplete = computed(
 	() => elapsedSec.value >= (taskConfig.value.minReadSeconds || 0) || scrollDepth.value >= 0.95
 );
 
-const routeTaskId = () => route.query.taskId ?? 0;
-
-const clearTimer = () => {
-	if (timer) {
-		clearInterval(timer);
-		timer = undefined;
-	}
-};
-
 const startMode = async (practice: boolean) => {
-	isPractice.value = practice;
-	resetGuards();
 	try {
-		session = practice ? undefined : await startTrainingSession(6, routeTaskId());
-		const params = parseTaskParams(session?.paramsJson);
+		const { params } = await beginSession(practice);
 		taskConfig.value = resolveControlReadingParams(params);
-		if (session?.sessionId) trainingStore.start(session.sessionId);
-		else trainingStore.clear();
 		startedAt = now();
 		elapsedSec.value = 0;
 		scrollDepth.value = 0;
-		clearTimer();
-		// 对照阅读不强制全屏，但仍挂切屏/失焦质控，保证 telemetry 可比
-		disposeGuards = attachTrainingGuards(quality);
 		timer = setInterval(() => {
 			elapsedSec.value = Math.floor((now() - startedAt) / 1000);
 		}, 250);
 		stage.value = 'reading';
 	} catch {
-		resetGuards();
-		session = undefined;
 		stage.value = 'intro';
-		ElMessage.error('训练启动失败，请返回今日任务后重试');
+		await abortSession('训练启动失败，请返回今日任务后重试');
 	}
 };
-
-const start = () => startMode(false);
-const startPractice = () => startMode(true);
 
 const onScroll = () => {
 	scrollDepth.value = computeScrollDepth(scrollEl.value);
@@ -153,12 +114,7 @@ const complete = async () => {
 		...snapshotQuality(quality),
 	};
 	try {
-		if (session?.sessionId) {
-			// 对照组：0 Trial，仅 QualityTelemetry；后端 Finish 对 ControlReading 放行
-			const uploaded = await finishTrainingSession(session, [], telemetry);
-			if (!uploaded) ElMessage.warning('阅读记录已暂存，将在网络恢复后重试同步');
-		}
-		trainingStore.addQualityEvent({ ...quality });
+		await finishAndSync([], telemetry, '阅读记录已暂存，将在网络恢复后重试同步');
 		resetGuards();
 		stage.value = 'feedback';
 	} catch {
@@ -167,11 +123,6 @@ const complete = async () => {
 		submitting.value = false;
 	}
 };
-
-onBeforeUnmount(() => {
-	clearTimer();
-	resetGuards();
-});
 </script>
 
 <style scoped>
