@@ -13,7 +13,7 @@ namespace Admin.NET.Application;
 /// N-back 自适应难度阶梯算法。
 /// 心理学原理（Baddeley 工作记忆模型）：N-back 任务要求被试持续刷新工作记忆中的 N 个项目，
 /// 是测量中央执行系统（Central Executive）更新功能（Updating Function）的经典范式。
-/// 难度规则：连续 5 次正确率 >= 80% 则 n+1 升阶，连续 3 次正确率 <= 50% 则 n-1 降阶。
+/// 难度规则：连续 5 次正确率 >= 80% 则 n+1 升阶，连续 3 次正确率 &lt;= 50% 则 n-1 降阶。
 /// ✅ 纯函数：所有输入参数决定输出结果，不依赖任何外部状态，可单元测试、可审计。
 /// </summary>
 public static class XyNBackAdaptive
@@ -45,7 +45,7 @@ public static class XyNBackAdaptive
 
     /// <summary>
     /// 降级阈值：连续正确率不达标次数。
-    /// 连续 3 轮正确率 <= 50%（即接近随机水平），说明当前难度超出被试能力范围，需降阶。
+    /// 连续 3 轮正确率 &lt;= 50%（即接近随机水平），说明当前难度超出被试能力范围，需降阶。
     /// ⚠ 降低阈值比升级阈值更小（3 vs 5），体现"降级更敏感、保护被试体验"的设计原则。
     /// </summary>
     public const int DownStreakThreshold = 3;

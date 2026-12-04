@@ -48,7 +48,7 @@ public class XyTrainingTask : EntityBaseTenantOrgDel
     public string ParamsJson { get; set; }
 
     /// <summary>
-    /// 难度阶梯与动态自适应算法规则 JSON，如正确率 > 90% 升阶、< 75% 降阶。
+    /// 难度阶梯与动态自适应算法规则 JSON，如正确率 > 90% 升阶、&lt; 75% 降阶。
     /// 🧠 业务含义：自适应训练是工作记忆训练的核心机制——根据被试实时表现动态调整难度，
     /// 使训练始终处于"挑战但可达"的最优学习区（Goldilocks zone）。
     /// 📘 语法：JsonElement 或第三方库解析，存储为 text 字段以支持非结构化配置。

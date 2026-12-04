@@ -21,7 +21,7 @@ public static class XyDataMasker
     /// <summary>
     /// 对唯一被试编号或哈希指纹凭证进行星号脱敏。
     /// 保留头 2 位和尾 4 位，中间用 6 个星号填充。
-    /// 如果文本长度 <= 4 位，直接返回 "****"（全部掩码）。
+    /// 如果文本长度 &lt;= 4 位，直接返回 "****"（全部掩码）。
     /// 使用 C# 范围运算符（Range Operator `..`）和末尾索引（`^`）进行字符串切片：
     ///   - text[..headLength] 等价于 text.Substring(0, headLength)
     ///   - text[^tailLength..] 等价于 text.Substring(text.Length - tailLength)

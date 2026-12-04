@@ -106,7 +106,7 @@ public class XyHrvRecord : EntityBaseId
     /// <summary>
     /// 有效 RR 间期样本数。
     /// 剔除伪迹后参与 HRV 计算的 RR 间期总数。
-    /// 样本数过少（如 <180 个）的记录的统计可靠性较低。
+    /// 样本数过少（如 &lt;180 个）的记录的统计可靠性较低。
     /// </summary>
     [SugarColumn(ColumnDescription = "有效样本数")]
     public int SampleCount { get; set; }

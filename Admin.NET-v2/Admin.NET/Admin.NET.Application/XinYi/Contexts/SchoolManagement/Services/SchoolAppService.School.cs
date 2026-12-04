@@ -261,9 +261,9 @@ public partial class SchoolAppService
             .ToListAsync();
     }
 
-    /// <summary>
-    /// 分页获取轻训任务定义列表（如 N-back 任务参数、Stroop 难度规则）。
-    /// </summary>
+    // <summary>
+    // 分页获取轻训任务定义列表（如 N-back 任务参数、Stroop 难度规则）。
+    // </summary>
     // （更多方法在 split files 中实现）
 
     /// <summary>

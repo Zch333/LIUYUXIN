@@ -48,13 +48,13 @@ public static class XyPsychometrics
         double SeDiff,
         double Rci,
         double CriticalZ,
-        /// <summary>reliable_decrease | stable | reliable_increase</summary>
+        // <summary>reliable_decrease | stable | reliable_increase</summary>
         string Category,
-        /// <summary>科研内部中文标签（无临床诊断词）</summary>
+        // <summary>科研内部中文标签（无临床诊断词）</summary>
         string ResearchLabel,
-        /// <summary>是否达到 |RCI| ≥ criticalZ</summary>
+        // <summary>是否达到 |RCI| ≥ criticalZ</summary>
         bool IsReliable,
-        /// <summary>按量表方向解释：改善 / 稳定 / 升高（非诊断）</summary>
+        // <summary>按量表方向解释：改善 / 稳定 / 升高（非诊断）</summary>
         string DirectionLabel);
 
     /// <summary>
@@ -178,7 +178,7 @@ public static class XyPsychometrics
     }
 
     /// <summary>
-    /// Jacobson & Truax 可靠变化指数（RCI）。
+    /// Jacobson &amp; Truax 可靠变化指数（RCI）。
     /// SEM = SD * √(1−r)；SE_diff = SEM * √2；RCI = (post−pre) / SE_diff。
     /// </summary>
     /// <param name="preScore">基线分</param>

@@ -94,7 +94,7 @@ public class OperationAppService : IDynamicApiController, ITransient
 
         // 统计至少完成过一次训练会话的被试总数，以分析首次转化率
         // GroupBy + Select 去重后计数，避免 Distinct 在大数据量下的性能问题
-        var firstTrainingUsers = await _sessionRep.AsQueryable().GroupBy(u => u.ParticipantId).Select(u => u.ParticipantId).CountAsync();
+        var firstTrainingUsers = await _sessionRep.AsQueryable().Where(u => u.Status == XySessionStatusEnum.Finished).GroupBy(u => u.ParticipantId).Select(u => u.ParticipantId).CountAsync();
 
         // 提取近7天内有活跃训练记录的被试，用于计算7日留存活跃率
         var weekRetentionUsers = await _sessionRep.AsQueryable().Where(u => u.StartTime >= weekStart).Select(u => u.ParticipantId).Distinct().CountAsync();

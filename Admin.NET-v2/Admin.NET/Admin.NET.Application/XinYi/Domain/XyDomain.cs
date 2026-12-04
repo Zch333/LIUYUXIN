@@ -118,7 +118,7 @@ public static class XyParticipantStateMachine
 ///
 /// 伦理/合规背景：
 /// 根据《涉及人的生物医学研究伦理审查办法》和《个人信息保护法》，
-/// 青少年（<18 岁）参与心理学研究需要满足双重同意（Dual Consent）：
+/// 青少年（&lt;18 岁）参与心理学研究需要满足双重同意（Dual Consent）：
 ///   1. 被试本人签署知情同意书（了解研究目的、流程、风险和权益）
 ///   2. 未成年人的父母或监护人同意授权
 /// 此外，对于线下签署纸质版的情况，允许管理员代为确认（OfflineGuardianConfirmed）。
@@ -139,7 +139,7 @@ public static class XyConsentGating
     /// </summary>
     /// <param name="consentStatus">被试个人知情同意状态</param>
     /// <param name="guardianConsentStatus">监护人授权状态</param>
-    /// <param name="isMinor">是否未成年人（< 18 岁）</param>
+    /// <param name="isMinor">是否未成年人（&lt; 18 岁）</param>
     /// <returns>true 表示已通过门控，可进入后续流程</returns>
     public static bool IsConsentPassed(XyConsentStatusEnum consentStatus, XyConsentStatusEnum guardianConsentStatus, bool isMinor)
     {
@@ -224,7 +224,7 @@ public static class XyConsentGating
 ///
 /// 心理学/实验背景：
 /// 在认知心理学实验中，Trial 数据存在多种污染源（Noise Sources）：
-///   - 预期性反应（Anticipatory Response）：未等到刺激出现就按键，反应时极短（< 100ms）
+///   - 预期性反应（Anticipatory Response）：未等到刺激出现就按键，反应时极短（&lt; 100ms）
 ///   - 分神（Inattention / Mind Wandering）：注意力漂离任务，反应时极长（> 3000ms）
 ///   - 环境干扰：切屏离开页面、退出全屏、浏览器失焦等
 ///   - 硬件伪迹：长帧（卡顿）破坏刺激呈现的精确时序
@@ -308,7 +308,7 @@ public static class XyTrialValidity
     /// 批量检测 Session 级别的异常反应时模式（反作弊 / Cheat Detection）。
     /// 如果检测到以下模式，标记整个 Session 为可疑：
     ///   1. 连续 3+ 个 Trial 反应时完全一致（精确到毫秒）— 疑似机器生成
-    ///   2. 过快 Trial（< 100ms）占比超过 10% — 疑似按键精灵
+    ///   2. 过快 Trial（&lt; 100ms）占比超过 10% — 疑似按键精灵
     /// 这些判定结果不会直接拒绝数据，而是标记为可疑，由后续人工审核。
     /// ✅ 纯函数。
     /// </summary>
@@ -664,7 +664,7 @@ public static class XyStardustPolicy
     ///   3. 当日已发放过奖励不再扣衰减（防止同一日多次触发衰减）。
     ///   4. 连续训练天数基于 DateOnly 日期计算。
     ///
-    /// ⚠ 不变量：RewardPoints 和 DecayPoints 不同时为负，RewardPoints >= 0 且 DecayPoints <= 0。
+    /// ⚠ 不变量：RewardPoints 和 DecayPoints 不同时为负，RewardPoints >= 0 且 DecayPoints &lt;= 0。
     ///
     /// ✅ 纯函数。
     /// </summary>
@@ -851,14 +851,14 @@ public static class XyStratify
     }
 
     /// <summary>
-    /// 区组置换随机（permuted block）：按比例展开的槽位序列即一个区组，每个区组独立用 <paramref name="random"/> 洗牌后依次发放。
+    /// 区组置换随机（permuted block）：按比例展开的槽位序列即一个区组，每个区组独立用 &lt;paramref name="random"/> 洗牌后依次发放。
     /// 保证每满一个区组各组人数严格符合比例，且不足一个区组的尾部（含单人分层桶）随机落组，
     /// 而非固定偏向槽位序列首位组别。相同种子下结果完全可复现。
     /// </summary>
     /// <param name="count">待分配人数</param>
     /// <param name="blockSlots">一个区组的槽位（按 Ratio 展开的组别序列）</param>
     /// <param name="random">确定性随机源</param>
-    /// <returns>长度为 <paramref name="count"/> 的组别分配序列</returns>
+    /// <returns>长度为 &lt;paramref name="count"/> 的组别分配序列</returns>
     public static List<TGroup> AllocatePermutedBlocks<TGroup>(int count, IReadOnlyList<TGroup> blockSlots, Random random)
     {
         ArgumentNullException.ThrowIfNull(blockSlots);
@@ -927,7 +927,7 @@ public static class XyRiskRuleEngine
     /// 包含三个属性：字段名、操作符、阈值。
     /// </summary>
     /// <param name="Field">字段名（"TotalScore" 或题目编码如 "Q1"）</param>
-    /// <param name="Op">操作符（">=", ">", "<=", "<", "=="）</param>
+    /// <param name="Op">操作符（">=", ">", "&lt;=", "&lt;", "=="）</param>
     /// <param name="Value">比较阈值</param>
     public record RiskCondition(string Field, string Op, decimal Value);
 

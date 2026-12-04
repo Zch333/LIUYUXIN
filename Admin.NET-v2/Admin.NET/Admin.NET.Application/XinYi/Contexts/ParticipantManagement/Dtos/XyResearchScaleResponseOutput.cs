@@ -35,7 +35,7 @@ public class XyResearchScaleResponseOutput
 
     /// <summary>同被试同量表 T0 基线分；无基线或本条即为 T0 时为 null</summary>
     public decimal? BaselineScore { get; set; }
-    /// <summary>Jacobson & Truax RCI；无法计算时为 null</summary>
+    /// <summary>Jacobson &amp; Truax RCI；无法计算时为 null</summary>
     public double? ReliableChangeIndex { get; set; }
     /// <summary>reliable_decrease | stable | reliable_increase</summary>
     public string ReliableChangeCategory { get; set; }

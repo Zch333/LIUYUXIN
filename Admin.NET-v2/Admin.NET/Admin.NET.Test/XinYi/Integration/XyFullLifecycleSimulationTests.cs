@@ -1758,6 +1758,16 @@ public class XyFullLifecycleSimulationTests
             var enableWithdrawnBody = await enableWithdrawnResp.Content.ReadAsStringAsync(ct);
             Assert.True(IsErrorEnvelopeOrNon2xx(enableWithdrawnResp, enableWithdrawnBody),
                 $"Enable allowed on Withdrawn participant {withdrawnPid}: {Truncate(enableWithdrawnBody)}");
+
+            // 4i. 盲法隔离校验：无原始数据特权的分析师查询随机化记录时，ParticipantId 必须归零且 RandomSeed 必须脱敏
+            var blindRandPage = await PostResultAsync(analystClient, "/api/xinyi/research/rct/randomization/page",
+                new { page = 1, pageSize = 10, projectId = PilotProjectId }, ct);
+            var blindRandItems = blindRandPage.GetProperty("items");
+            Assert.True(blindRandItems.GetArrayLength() > 0, "Expected randomization records for blind isolation check");
+            var firstRand = blindRandItems[0];
+            Assert.True(firstRand.GetProperty("isMasked").GetBoolean(), "RandomizationPage must mark IsMasked=true for blinded analyst");
+            Assert.Equal(0L, ReadInt64(firstRand.GetProperty("participantId")));
+            Assert.Equal("***", firstRand.GetProperty("randomSeed").GetString());
         });
 
         Assert.True(failures.Count == 0, "Deep simulation failures:\n" + string.Join("\n", failures));

@@ -173,7 +173,9 @@ public partial class ResearchAppService
         {
             foreach (var item in page.Items)
             {
+                item.ParticipantId = 0;
                 item.ParticipantNo = XyDataMasker.MaskCode(item.ParticipantNo);
+                item.RandomSeed = "***";
                 item.IsMasked = true;
             }
         }
