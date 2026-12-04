@@ -2,8 +2,6 @@ using Admin.NET.Core.Service;
 using Furion.FriendlyException;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Admin.NET.Application;
@@ -17,33 +15,27 @@ public sealed class ClientDataRequestService : ITransient
     private readonly ClientGateService _gate;
     private readonly UserManager _userManager;
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly IServiceScopeFactory _scopeFactory;
     private readonly SqlSugarRepository<XyDataRequest> _dataRequestRep;
     private readonly SqlSugarRepository<XyExportJob> _exportRep;
-    private readonly SqlSugarRepository<XyExportDownloadLog> _downloadLogRep;
     private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
-    private readonly ILogger<ClientDataRequestService> _logger;
+    private readonly XyExportDownloadService _exportDownloadService;
 
     public ClientDataRequestService(
         ClientGateService gate,
         UserManager userManager,
         IHttpContextAccessor httpContextAccessor,
-        IServiceScopeFactory scopeFactory,
         SqlSugarRepository<XyDataRequest> dataRequestRep,
         SqlSugarRepository<XyExportJob> exportRep,
-        SqlSugarRepository<XyExportDownloadLog> downloadLogRep,
         SqlSugarRepository<XyAuditEvent> auditRep,
-        ILogger<ClientDataRequestService> logger)
+        XyExportDownloadService exportDownloadService)
     {
         _gate = gate;
         _userManager = userManager;
         _httpContextAccessor = httpContextAccessor;
-        _scopeFactory = scopeFactory;
         _dataRequestRep = dataRequestRep;
         _exportRep = exportRep;
-        _downloadLogRep = downloadLogRep;
         _auditRep = auditRep;
-        _logger = logger;
+        _exportDownloadService = exportDownloadService;
     }
 
     /// <summary>
@@ -150,22 +142,13 @@ public sealed class ClientDataRequestService : ITransient
         AssertDownloadable(request, exportJob);
 
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
-        XyExportDownloadStream? download = null;
-        XyExportDownloadLog? downloadLog = null;
-        var ownershipTransferred = false;
-        try
-        {
-            download = await ReadExportForDownload(exportJob, requestAborted);
-            downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
-            {
-                ExportJobId = exportJob.Id,
-                DownloadUserId = _userManager.UserId,
-                DownloadTime = DateTime.Now,
-                IpAddress = ResolveClientIp(),
-                Status = XyExportDownloadStatusEnum.Started
-            }).ExecuteReturnEntityAsync();
-
-            await _auditRep.InsertAsync(new XyAuditEvent
+        return await _exportDownloadService.ExecuteDownloadAsync(
+            exportJob,
+            _userManager.UserId,
+            ResolveClientIp(),
+            "学生个人数据",
+            requestAborted,
+            () => _auditRep.InsertAsync(new XyAuditEvent
             {
                 UserId = _userManager.UserId,
                 ParticipantId = participant.Id,
@@ -173,26 +156,7 @@ public sealed class ClientDataRequestService : ITransient
                 Action = "ClientPersonalDataExportDownload",
                 Summary = $"学生本人下载个人数据副本：DataRequestId={request.Id}, ExportJobId={exportJob.Id}",
                 EventTime = DateTime.Now
-            });
-
-            var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
-            var result = new FileStreamResult(trackedContent, download.ContentType)
-            {
-                FileDownloadName = download.FileName
-            };
-            ownershipTransferred = true;
-            return result;
-        }
-        catch
-        {
-            if (!ownershipTransferred)
-            {
-                if (download is not null) await DisposeDownloadContentAsync(download);
-                if (downloadLog is not null) await AbortDownloadLogAsync(downloadLog.Id);
-            }
-
-            throw;
-        }
+            }));
     }
 
     private static void AssertDownloadable(XyDataRequest request, XyExportJob exportJob)
@@ -206,62 +170,6 @@ public sealed class ClientDataRequestService : ITransient
             throw Oops.Oh("个人数据文件已过期，请重新提交导出申请");
     }
 
-    private static async Task<XyExportDownloadStream> ReadExportForDownload(
-        XyExportJob exportJob,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await XyExportFileStore.OpenVerifiedDownloadAsync(
-                exportJob.FileUrl,
-                cancellationToken,
-                XyExportJobWorker.BuildAssociatedData(exportJob));
-        }
-        catch (FileNotFoundException)
-        {
-            throw Oops.Oh("个人数据文件不存在或已清理，请重新申请");
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            throw Oops.Oh("个人数据文件不可读取，请联系项目负责人复核");
-        }
-    }
-
     private string ResolveClientIp()
         => _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
-
-    private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
-    {
-        try
-        {
-            await download.Content.DisposeAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "学生个人数据下载前置失败，解密流释放失败");
-        }
-    }
-
-    private async Task AbortDownloadLogAsync(long logId)
-    {
-        try
-        {
-            await _downloadLogRep.AsUpdateable()
-                .SetColumns(u => new XyExportDownloadLog
-                {
-                    Status = XyExportDownloadStatusEnum.Aborted,
-                    CompletedTime = DateTime.Now
-                })
-                .Where(u => u.Id == logId && u.Status == XyExportDownloadStatusEnum.Started)
-                .ExecuteCommandAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "学生个人数据下载 Started 终结失败 LogId={LogId}", logId);
-        }
-    }
 }

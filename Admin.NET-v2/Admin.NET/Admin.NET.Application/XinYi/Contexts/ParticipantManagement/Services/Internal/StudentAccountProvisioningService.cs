@@ -34,7 +34,7 @@ public sealed class StudentAccountProvisioningService : ITransient
         SqlSugarRepository<XySchool> schoolRep,
         SqlSugarRepository<XyClass> classRep,
         SqlSugarRepository<XyParticipant> participantRep,
-        SqlSugarRepository<XyAuditEvent> auditRep)
+        XyAuditWriter auditWriter)
     {
         _userManager = userManager;
         _sysUserService = sysUserService;

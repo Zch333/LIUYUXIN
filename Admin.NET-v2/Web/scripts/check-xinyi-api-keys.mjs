@@ -30,7 +30,7 @@ for (const forbidden of ['xinyiApi', 'compatibilityAliases', 'legacyFlatKeyColli
 
 // 2. Check each modules/*.ts (excluding base.ts) for internal duplicate keys and index.ts re-export
 const moduleFiles = readdirSync(modulesDir)
-	.filter((name) => name.endsWith('.ts') && name !== 'base.ts')
+	.filter((name) => name.endsWith('.ts') && name !== 'base.ts' && !name.endsWith('.types.ts'))
 	.sort();
 
 let totalKeys = 0;
