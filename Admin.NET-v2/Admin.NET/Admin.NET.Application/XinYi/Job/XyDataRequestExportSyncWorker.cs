@@ -30,16 +30,15 @@ public sealed class XyDataRequestExportSyncWorker : IJob
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>().CopyNew();
 
-        // 先按任务 Id 倒序读取候选，再在内存中按 DataRequestId 只保留最新任务。
-        // 不能先按终态过滤：若历史 Closed 任务之后又生成了新的 Approved/Processing 任务，
-        // 旧终态不得覆盖最新任务并提前关闭来源申请。候选窗口只影响同步延迟，不影响状态正确性。
-        var candidates = await db.Queryable<XyExportJob>()
+        // 兜底补偿查询：直接筛选处于终态且来源申请仍为 Processing 的导出任务，避免被大量运行中任务挤出窗口（消除饥饿）
+        var terminalCandidates = await db.Queryable<XyExportJob>()
             .InnerJoin<XyDataRequest>((e, r) => e.DataRequestId == r.Id)
             .Where((e, r) => !e.IsDelete
                 && !r.IsDelete
                 && e.Origin == XyExportOrigin.DataRequest
                 && e.Purpose == XyExportPurpose.SubjectAccessRequest
                 && e.SubjectParticipantId == r.ParticipantId
+                && (e.Status == XyReviewStatusEnum.Completed || e.Status == XyReviewStatusEnum.Closed)
                 && r.RequestType == XyDataRequestTypeEnum.Export
                 && r.Status == XyReviewStatusEnum.Processing)
             .OrderByDescending((e, r) => e.Id)
@@ -51,14 +50,29 @@ public sealed class XyDataRequestExportSyncWorker : IJob
                 e.ProjectId,
                 ExportStatus = e.Status
             })
-            .Take(500)
+            .Take(100)
             .ToListAsync();
 
-        var rows = candidates
+        var latestTerminals = terminalCandidates
             .GroupBy(u => u.DataRequestId)
             .Select(u => u.First())
-            .Where(u => u.ExportStatus is XyReviewStatusEnum.Completed or XyReviewStatusEnum.Closed)
             .Take(50)
+            .ToList();
+        if (latestTerminals.Count == 0) return;
+
+        // 批量核验：若同一 DataRequestId 下存在更新的非终态导出任务，则跳过旧终态避免误关
+        var candidateReqIds = latestTerminals.Select(u => u.DataRequestId).ToList();
+        var latestJobIdByReq = (await db.Queryable<XyExportJob>()
+            .Where(u => !u.IsDelete
+                && u.DataRequestId.HasValue
+                && candidateReqIds.Contains(u.DataRequestId.Value))
+            .GroupBy(u => u.DataRequestId)
+            .Select(u => new { DataRequestId = u.DataRequestId!.Value, MaxId = SqlFunc.AggregateMax(u.Id) })
+            .ToListAsync())
+            .ToDictionary(u => u.DataRequestId, u => u.MaxId);
+
+        var rows = latestTerminals
+            .Where(u => latestJobIdByReq.TryGetValue(u.DataRequestId, out var maxId) && maxId == u.ExportJobId)
             .ToList();
 
         foreach (var row in rows)
@@ -87,16 +101,14 @@ public sealed class XyDataRequestExportSyncWorker : IJob
 
                 if (affected == 1)
                 {
-                    await db.Insertable(new XyAuditEvent
-                    {
-                        ParticipantId = row.ParticipantId,
-                        ProjectId = row.ProjectId,
-                        Action = targetStatus == XyReviewStatusEnum.Completed
+                    await db.Insertable(XyAuditWriter.CreateEvent(
+                        null,
+                        targetStatus == XyReviewStatusEnum.Completed
                             ? "DataRequestExportCompleted"
                             : "DataRequestExportClosed",
-                        Summary = $"个人数据导出申请终态同步：DataRequestId={row.DataRequestId}, ExportJobId={row.ExportJobId}, Status={targetStatus}",
-                        EventTime = DateTime.Now
-                    }).ExecuteCommandAsync();
+                        row.ParticipantId,
+                        row.ProjectId,
+                        $"个人数据导出申请终态同步：DataRequestId={row.DataRequestId}, ExportJobId={row.ExportJobId}, Status={targetStatus}")).ExecuteCommandAsync();
                 }
 
                 await db.Ado.CommitTranAsync();

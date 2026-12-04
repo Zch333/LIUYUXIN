@@ -575,19 +575,28 @@ public class TeacherAppService : IDynamicApiController, ITransient
     [HttpPost("referral/create"), DisplayName("心忆轻训创建转介")]
     public async Task<long> CreateReferral(AddXyReferralInput input)
     {
+        if (string.IsNullOrWhiteSpace(input.ReferralTo))
+            throw Oops.Oh("转介去向不能为空");
 
         var participant = await _participantRep.GetByIdAsync(input.ParticipantId) ?? throw Oops.Oh("被试不存在");
 
-        // 行级范围校验阻止越权
-        // 手动转介同样受数据范围约束：只能为授权班级内的学生创建转介，防止教师越权写入他班档案
+        // 行级范围校验阻止越权：只能为授权班级内的学生创建转介，防止教师越权写入他班档案
         await EnsureTeacherClassAccess(participant.ClassId);
+
+        // 防止跨被试/跨班 AlertId 越权绑定
+        if (input.AlertId.HasValue && input.AlertId.Value > 0)
+        {
+            var alert = await _riskAlertRep.GetByIdAsync(input.AlertId.Value) ?? throw Oops.Oh("关联预警记录不存在");
+            if (alert.ParticipantId != input.ParticipantId)
+                throw Oops.Oh("预警记录与目标被试不匹配");
+        }
 
         var entity = new XyReferralRecord
         {
             AlertId = input.AlertId,
             ParticipantId = input.ParticipantId,
-            ReferralTo = input.ReferralTo,
-            Remark = input.Remark
+            ReferralTo = input.ReferralTo.Trim(),
+            Remark = input.Remark?.Trim()
         };
 
         var newEntity = await _referralRep.AsInsertable(entity).ExecuteReturnEntityAsync();
@@ -607,8 +616,8 @@ public class TeacherAppService : IDynamicApiController, ITransient
         var weekStart = weekEnd.AddDays(-6);
 
         var query = await BuildTeacherParticipantQuery();
-        var total = await query.CountAsync();
         var pIds = await query.Select(u => u.Id).ToListAsync();
+        var total = pIds.Count;
 
         // 本周参与训练的去重受试人数
         // 周报口径与首页一致：只认 Finished 会话且按学生去重，一名学生多次完成只计一次活跃

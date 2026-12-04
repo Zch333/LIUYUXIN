@@ -307,14 +307,28 @@ public sealed class ClientAccountService : ITransient
         if (input == null || !Enum.IsDefined(typeof(XyDataRequestTypeEnum), input.RequestType))
             throw Oops.Oh("不支持的数据申请类型");
 
+        var reason = (input.Reason ?? string.Empty).Trim();
+        if (reason.Length > 512)
+            throw Oops.Oh("申请原因不能超过 512 个字符");
+
         var participant = await _gate.RequireStudentAccess();
+
+        // 防连点/重复提交：同类型已有待审或处理中申请时拒绝重复创建
+        var hasInFlight = await _dataRequestRep.AsQueryable().ClearFilter()
+            .Where(u => !u.IsDelete
+                && u.ParticipantId == participant.Id
+                && u.RequestType == input.RequestType
+                && (u.Status == XyReviewStatusEnum.Pending || u.Status == XyReviewStatusEnum.Processing))
+            .AnyAsync();
+        if (hasInFlight)
+            throw Oops.Oh("您已有同类型正在处理中的申请，请等待审核完成");
 
         // 插入一条待审核 (Pending) 的合规数据生命周期操作请求
         var newEntity = await _dataRequestRep.AsInsertable(new XyDataRequest
         {
             ParticipantId = participant.Id,
             RequestType = input.RequestType,
-            Reason = input.Reason,
+            Reason = reason,
             Status = XyReviewStatusEnum.Pending
         }).ExecuteReturnEntityAsync();
 
@@ -329,10 +343,8 @@ public sealed class ClientAccountService : ITransient
         input ??= new XyPageInput();
         var userId = _userManager.UserId;
         // 消息隔离：只读当前登录用户自己的消息，不存在跨用户访问面
-        var query = _notificationRep.AsQueryable()
-            .Where(u => u.UserId == userId && u.IsDelete == false);
-
-        var page = await query
+        var page = await _notificationRep.AsQueryable()
+            .Where(u => u.UserId == userId && u.IsDelete == false)
             // 收件箱口径：未读优先、时间倒序分页
             .OrderBy(u => u.IsRead, OrderByType.Asc)
             .OrderBy(u => u.CreateTime, OrderByType.Desc)
@@ -345,7 +357,10 @@ public sealed class ClientAccountService : ITransient
                 CreateTime = u.CreateTime
             })
             .ToPagedListAsync(input.Page, input.PageSize);
-        var unreadCount = await query.Where(u => !u.IsRead).CountAsync();
+        // 独立构建未读计数查询，避免复用已被 ToPagedListAsync 变更内部状态的 Queryable
+        var unreadCount = await _notificationRep.AsQueryable()
+            .Where(u => u.UserId == userId && u.IsDelete == false && !u.IsRead)
+            .CountAsync();
         return new XyNotificationPageOutput
         {
             Items = page.Items.ToList(),

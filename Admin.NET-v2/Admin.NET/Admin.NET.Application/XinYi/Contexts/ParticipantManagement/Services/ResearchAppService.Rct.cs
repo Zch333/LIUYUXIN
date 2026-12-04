@@ -427,16 +427,20 @@ public partial class ResearchAppService
     {
         if (input.ProjectId <= 0) throw Oops.Oh("项目不能为空");
         await EnsureResearchProjectAccess(input.ProjectId);
-        if (string.IsNullOrWhiteSpace(input.Title) || string.IsNullOrWhiteSpace(input.Content))
+        await EnsureProjectWritable(input.ProjectId);
+        var title = input.Title?.Trim();
+        var content = input.Content?.Trim();
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(content))
             throw Oops.Oh("标题和内容不能为空");
 
         if (input.Id > 0)
         {
             var existing = await _controlContentRep.GetByIdAsync(input.Id) ?? throw Oops.Oh("对照内容不存在");
             await EnsureResearchProjectAccess(existing.ProjectId);
+            await EnsureProjectWritable(existing.ProjectId);
             existing.ProjectId = input.ProjectId;
-            existing.Title = input.Title;
-            existing.Content = input.Content;
+            existing.Title = title;
+            existing.Content = content;
             existing.IsEnabled = input.IsEnabled;
             await _controlContentRep.AsUpdateable(existing)
                 .UpdateColumns(u => new { u.ProjectId, u.Title, u.Content, u.IsEnabled })
@@ -448,8 +452,8 @@ public partial class ResearchAppService
         var newEntity = await _controlContentRep.AsInsertable(new XyControlContent
         {
             ProjectId = input.ProjectId,
-            Title = input.Title,
-            Content = input.Content,
+            Title = title,
+            Content = content,
             IsEnabled = input.IsEnabled
         }).ExecuteReturnEntityAsync();
         await WriteAudit("ResearchControlContentSave", input.ProjectId, $"新增对照内容：{input.Title}");

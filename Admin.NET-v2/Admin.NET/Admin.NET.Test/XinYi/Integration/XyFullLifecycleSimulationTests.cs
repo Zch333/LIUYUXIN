@@ -486,16 +486,21 @@ public class XyFullLifecycleSimulationTests
                 Assert.True(riskList.ValueKind == JsonValueKind.Array);
 
                 long? alertId = null;
+                long refParticipantId = BaselineParticipantId;
                 foreach (var r in riskList.EnumerateArray())
                 {
                     if (r.TryGetProperty("alertId", out var aid) && aid.ValueKind is JsonValueKind.Number or JsonValueKind.String)
                     {
                         alertId = ReadInt64(aid);
+                        if (r.TryGetProperty("participantId", out var pidProp) && pidProp.ValueKind is JsonValueKind.Number or JsonValueKind.String)
+                            refParticipantId = ReadInt64(pidProp);
                         break;
                     }
                     if (r.TryGetProperty("id", out var idProp) && idProp.ValueKind is JsonValueKind.Number or JsonValueKind.String)
                     {
                         alertId = ReadInt64(idProp);
+                        if (r.TryGetProperty("participantId", out var pidProp) && pidProp.ValueKind is JsonValueKind.Number or JsonValueKind.String)
+                            refParticipantId = ReadInt64(pidProp);
                         break;
                     }
                 }
@@ -514,7 +519,7 @@ public class XyFullLifecycleSimulationTests
 
                 var refId = await PostResultAsync(teacher, "/api/xinyi/teacher/referral/create", new
                 {
-                    participantId = BaselineParticipantId,
+                    participantId = refParticipantId,
                     alertId,
                     referralTo = "校心理健康中心",
                     remark = "自动化仿真转介验证"
@@ -1609,6 +1614,88 @@ public class XyFullLifecycleSimulationTests
             var revokedBody = await revokedResp.Content.ReadAsStringAsync(ct);
             Assert.True(IsDenied(revokedResp, revokedBody),
                 $"SECURITY BUG: Old JWT still accepted after PIPL Withdraw! HTTP {(int)revokedResp.StatusCode}: {Truncate(revokedBody)}");
+        });
+
+        // 4. Hardening verification: Date-span DoS guard, Referral AlertId IDOR guard, School/Class existence & FK guards, DataRequest idempotency & list
+        await Step("Hardening.Boundary_Idempotency_And_Idor_Guards", async () =>
+        {
+            // 4a. Operation dashboard > 366-day range rejected
+            var opClient = AuthClient(await LoginAsync(anon, "xinyi_operation_manager", DefaultPassword, ct));
+            using var wideResp = await opClient.GetAsync("/api/xinyi/operation/dashboard?startDate=2024-01-01&endDate=2026-12-01", ct);
+            var wideBody = await wideResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(wideResp, wideBody),
+                $"Operation dashboard accepted >366-day span: {Truncate(wideBody)}");
+
+            // 4b. Teacher CreateReferral rejects empty ReferralTo & nonexistent/cross-student AlertId
+            var teacherClient = AuthClient(await LoginAsync(anon, "xinyi_teacher", DefaultPassword, ct));
+            using var emptyRefResp = await teacherClient.PostAsJsonAsync("/api/xinyi/teacher/referral/create", new
+            {
+                participantId = 1L,
+                referralTo = "   ",
+                remark = "test"
+            }, ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(emptyRefResp, await emptyRefResp.Content.ReadAsStringAsync(ct)),
+                "CreateReferral accepted blank referralTo");
+
+            using var badAlertResp = await teacherClient.PostAsJsonAsync("/api/xinyi/teacher/referral/create", new
+            {
+                participantId = 1L,
+                alertId = 9999999999999L,
+                referralTo = "合作医院心理科",
+                remark = "test"
+            }, ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(badAlertResp, await badAlertResp.Content.ReadAsStringAsync(ct)),
+                "CreateReferral accepted nonexistent AlertId");
+
+            // 4c. Admin UpdateSchool & UpdateClass reject nonexistent IDs
+            var adminClient = AuthClient(await LoginAsync(anon, "xinyi_school_admin", DefaultPassword, ct));
+            using var ghostSchoolResp = await adminClient.PutAsJsonAsync("/api/xinyi/admin/school", new
+            {
+                id = 9999999999999L,
+                name = "不存在学校",
+                code = "GHOST-SCH-999"
+            }, ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(ghostSchoolResp, await ghostSchoolResp.Content.ReadAsStringAsync(ct)),
+                "UpdateSchool silently accepted nonexistent ID");
+
+            using var ghostClassResp = await adminClient.PutAsJsonAsync("/api/xinyi/admin/class", new
+            {
+                id = 9999999999999L,
+                schoolId = 1L,
+                name = "不存在班级"
+            }, ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(ghostClassResp, await ghostClassResp.Content.ReadAsStringAsync(ct)),
+                "UpdateClass silently accepted nonexistent ID");
+
+            // 4d. Student PIPL data-request list + duplicate in-flight guard + >512 char reason guard
+            var stuClient = AuthClient(await LoginAsync(anon, "xinyi_student_ready", DefaultPassword, ct));
+            var drList = await GetResultAsync(stuClient, "/api/xinyi/client/data-request/list", ct);
+            Assert.Equal(JsonValueKind.Array, drList.ValueKind);
+
+            using var longReasonResp = await stuClient.PostAsJsonAsync("/api/xinyi/client/data-request", new
+            {
+                requestType = (int)XyDataRequestTypeEnum.Export,
+                reason = new string('A', 600)
+            }, ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(longReasonResp, await longReasonResp.Content.ReadAsStringAsync(ct)),
+                "SubmitDataRequest accepted >512 char reason");
+
+            // Submit once (or if already pending/processing, duplicate must be rejected)
+            using var firstExportResp = await stuClient.PostAsJsonAsync("/api/xinyi/client/data-request", new
+            {
+                requestType = (int)XyDataRequestTypeEnum.Export,
+                reason = "自动化仿真：验证防重复待审提交"
+            }, ct);
+            _ = await firstExportResp.Content.ReadAsStringAsync(ct);
+
+            using var dupExportResp = await stuClient.PostAsJsonAsync("/api/xinyi/client/data-request", new
+            {
+                requestType = (int)XyDataRequestTypeEnum.Export,
+                reason = "自动化仿真：重复提交应被拒绝"
+            }, ct);
+            var dupBody = await dupExportResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(dupExportResp, dupBody),
+                $"SubmitDataRequest allowed duplicate in-flight Export request: {Truncate(dupBody)}");
         });
 
         Assert.True(failures.Count == 0, "Deep simulation failures:\n" + string.Join("\n", failures));

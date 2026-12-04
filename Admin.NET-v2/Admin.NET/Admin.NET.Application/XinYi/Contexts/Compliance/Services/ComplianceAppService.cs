@@ -589,6 +589,15 @@ public class ComplianceAppService : IDynamicApiController, ITransient
             .Where(u => u.ParticipantId == participant.Id)
             .ExecuteCommandAsync();
 
+        // PIPL 擦除闭环：立即关闭并过期该被试历史个人数据导出包，确保清理任务尽快物理销毁文件且不可再下载
+        var now = DateTime.Now;
+        await _exportRep.AsUpdateable()
+            .SetColumns(u => new XyExportJob { Status = XyReviewStatusEnum.Closed, ExpireTime = now })
+            .Where(u => u.SubjectParticipantId == participant.Id
+                && u.Purpose == XyExportPurpose.SubjectAccessRequest
+                && u.Status != XyReviewStatusEnum.Closed)
+            .ExecuteCommandAsync();
+
         // 边界条件：无账号绑定的导入型被试不存在系统账号记录，直接返回避免无效更新
         if (originalUserId <= 0) return;
 

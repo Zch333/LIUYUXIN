@@ -119,16 +119,14 @@ public sealed class ClientDataRequestService : ITransient
     public async Task<FileResult> Download(long dataRequestId)
     {
         var participant = await _gate.RequireStudentAccess();
-        var requestRows = await _dataRequestRep.AsQueryable().ClearFilter()
+        var request = await _dataRequestRep.AsQueryable().ClearFilter()
             .Where(u => u.Id == dataRequestId
                 && u.ParticipantId == participant.Id
                 && u.RequestType == XyDataRequestTypeEnum.Export
                 && !u.IsDelete)
-            .Take(1)
-            .ToListAsync();
-        var request = requestRows.FirstOrDefault() ?? throw Oops.Oh("个人数据导出申请不存在");
+            .FirstAsync() ?? throw Oops.Oh("个人数据导出申请不存在");
 
-        var exportRows = await _exportRep.AsQueryable().ClearFilter()
+        var exportJob = await _exportRep.AsQueryable().ClearFilter()
             .Where(u => !u.IsDelete
                 && u.DataRequestId == request.Id
                 && u.SubjectParticipantId == participant.Id
@@ -136,9 +134,7 @@ public sealed class ClientDataRequestService : ITransient
                 && u.Origin == XyExportOrigin.DataRequest
                 && u.Purpose == XyExportPurpose.SubjectAccessRequest)
             .OrderByDescending(u => u.Id)
-            .Take(1)
-            .ToListAsync();
-        var exportJob = exportRows.FirstOrDefault() ?? throw Oops.Oh("个人数据导出任务尚未创建");
+            .FirstAsync() ?? throw Oops.Oh("个人数据导出任务尚未创建");
         AssertDownloadable(request, exportJob);
 
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
@@ -148,15 +144,12 @@ public sealed class ClientDataRequestService : ITransient
             ResolveClientIp(),
             "学生个人数据",
             requestAborted,
-            () => _auditRep.InsertAsync(new XyAuditEvent
-            {
-                UserId = _userManager.UserId,
-                ParticipantId = participant.Id,
-                ProjectId = participant.ProjectId,
-                Action = "ClientPersonalDataExportDownload",
-                Summary = $"学生本人下载个人数据副本：DataRequestId={request.Id}, ExportJobId={exportJob.Id}",
-                EventTime = DateTime.Now
-            }));
+            () => _auditRep.InsertAsync(XyAuditWriter.CreateEvent(
+                _userManager.UserId,
+                "ClientPersonalDataExportDownload",
+                participant.Id,
+                participant.ProjectId,
+                $"学生本人下载个人数据副本：DataRequestId={request.Id}, ExportJobId={exportJob.Id}")));
     }
 
     private static void AssertDownloadable(XyDataRequest request, XyExportJob exportJob)

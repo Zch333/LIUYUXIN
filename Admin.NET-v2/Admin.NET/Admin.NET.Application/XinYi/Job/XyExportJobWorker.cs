@@ -156,13 +156,35 @@ public class XyExportJobWorker : IJob
                         continue;
                     }
 
-                    await db.Insertable(new XyAuditEvent
+                    await db.Insertable(XyAuditWriter.CreateEvent(
+                        null,
+                        "ExportGenerated",
+                        job.SubjectParticipantId,
+                        job.ProjectId,
+                        $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成完成")).ExecuteCommandAsync(stoppingToken);
+
+                    // 个人数据导出任务完成时即刻同事务 CAS 回写来源 DataRequest，消除 30s 轮询同步延迟
+                    if (job.Origin == XyExportOrigin.DataRequest
+                        && job.Purpose == XyExportPurpose.SubjectAccessRequest
+                        && job.DataRequestId.HasValue)
                     {
-                        ProjectId = job.ProjectId,
-                        Action = "ExportGenerated",
-                        Summary = $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成完成",
-                        EventTime = DateTime.Now
-                    }).ExecuteCommandAsync(stoppingToken);
+                        var synced = await db.Updateable<XyDataRequest>()
+                            .SetColumns(u => new XyDataRequest { Status = XyReviewStatusEnum.Completed })
+                            .Where(u => u.Id == job.DataRequestId.Value
+                                && u.RequestType == XyDataRequestTypeEnum.Export
+                                && u.Status == XyReviewStatusEnum.Processing)
+                            .ExecuteCommandAsync(stoppingToken);
+                        if (synced == 1)
+                        {
+                            await db.Insertable(XyAuditWriter.CreateEvent(
+                                null,
+                                "DataRequestExportCompleted",
+                                job.SubjectParticipantId,
+                                job.ProjectId,
+                                $"个人数据导出申请终态同步：DataRequestId={job.DataRequestId.Value}, ExportJobId={job.Id}, Status={XyReviewStatusEnum.Completed}")).ExecuteCommandAsync(stoppingToken);
+                        }
+                    }
+
                     await db.Ado.CommitTranAsync();
                 }
                 catch
@@ -196,13 +218,35 @@ public class XyExportJobWorker : IJob
                     })
                     .Where(u => u.Id == job.Id && u.Status == XyReviewStatusEnum.Processing && u.WorkerId == workerToken)
                     .ExecuteCommandAsync();
-                await db.Insertable(new XyAuditEvent
+                await db.Insertable(XyAuditWriter.CreateEvent(
+                    null,
+                    requeue ? "ExportRetryScheduled" : "ExportFailed",
+                    job.SubjectParticipantId,
+                    job.ProjectId,
+                    $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成失败（第 {job.AttemptCount + 1} 次，{(requeue ? "将重试" : "进入死信")}）：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}")).ExecuteCommandAsync();
+
+                // 个人数据导出任务进入死信（Closed）时同步回写来源 DataRequest，避免学生端长期停留在 Processing
+                if (!requeue
+                    && job.Origin == XyExportOrigin.DataRequest
+                    && job.Purpose == XyExportPurpose.SubjectAccessRequest
+                    && job.DataRequestId.HasValue)
                 {
-                    ProjectId = job.ProjectId,
-                    Action = requeue ? "ExportRetryScheduled" : "ExportFailed",
-                    Summary = $"导出任务 {job.Id} 数据集 {XyAuditWriter.SafeAuditValue(job.DatasetType)} 生成失败（第 {job.AttemptCount + 1} 次，{(requeue ? "将重试" : "进入死信")}）：{ex.GetType().Name}; Detail={redactedMessage}; MessageHash={messageHash}",
-                    EventTime = DateTime.Now
-                }).ExecuteCommandAsync();
+                    var closed = await db.Updateable<XyDataRequest>()
+                        .SetColumns(u => new XyDataRequest { Status = XyReviewStatusEnum.Closed })
+                        .Where(u => u.Id == job.DataRequestId.Value
+                            && u.RequestType == XyDataRequestTypeEnum.Export
+                            && u.Status == XyReviewStatusEnum.Processing)
+                        .ExecuteCommandAsync();
+                    if (closed == 1)
+                    {
+                        await db.Insertable(XyAuditWriter.CreateEvent(
+                            null,
+                            "DataRequestExportClosed",
+                            job.SubjectParticipantId,
+                            job.ProjectId,
+                            $"个人数据导出申请终态同步：DataRequestId={job.DataRequestId.Value}, ExportJobId={job.Id}, Status={XyReviewStatusEnum.Closed}")).ExecuteCommandAsync();
+                    }
+                }
                 continue;
             }
         }

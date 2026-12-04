@@ -82,6 +82,7 @@ public class OperationAppService : IDynamicApiController, ITransient
         var rangeStart = (startDate ?? today.AddDays(-13)).Date;
         var rangeEnd = (endDate ?? today).Date;
         if (rangeStart > rangeEnd) throw Oops.Oh("开始日期不能晚于结束日期");
+        if ((rangeEnd - rangeStart).TotalDays > 366) throw Oops.Oh("查询日期跨度不能超过 366 天");
         // 日期范围使用左闭右开区间 [rangeStart, rangeEndExclusive)
         var rangeEndExclusive = rangeEnd.AddDays(1);
 
@@ -94,17 +95,6 @@ public class OperationAppService : IDynamicApiController, ITransient
         // 统计至少完成过一次训练会话的被试总数，以分析首次转化率
         // GroupBy + Select 去重后计数，避免 Distinct 在大数据量下的性能问题
         var firstTrainingUsers = await _sessionRep.AsQueryable().GroupBy(u => u.ParticipantId).Select(u => u.ParticipantId).CountAsync();
-
-        // 统计已经完成(Finished)的 Session 数量与全部开启过的 Session 的比例，反映依从完整率
-        var allSessions = await _sessionRep.AsQueryable()
-            .Where(u => u.StartTime >= rangeStart && u.StartTime < rangeEndExclusive)
-            .CountAsync();
-        var finishedSessions = await _sessionRep.AsQueryable()
-            .Where(u => u.StartTime >= rangeStart && u.StartTime < rangeEndExclusive && u.Status == XySessionStatusEnum.Finished)
-            .CountAsync();
-        var interruptedSessions = await _sessionRep.AsQueryable()
-            .Where(u => u.StartTime >= rangeStart && u.StartTime < rangeEndExclusive && u.Status == XySessionStatusEnum.Interrupted)
-            .CountAsync();
 
         // 提取近7天内有活跃训练记录的被试，用于计算7日留存活跃率
         var weekRetentionUsers = await _sessionRep.AsQueryable().Where(u => u.StartTime >= weekStart).Select(u => u.ParticipantId).Distinct().CountAsync();
@@ -132,6 +122,10 @@ public class OperationAppService : IDynamicApiController, ITransient
             .Where(u => u.SubmittedTime >= rangeStart && u.SubmittedTime < rangeEndExclusive)
             .Select(u => new XyScaleResponse { SubmittedTime = u.SubmittedTime })
             .ToListAsync();
+        // 复用同窗口 trendSessions 直接计算区间统计，省去 3 次重复表扫描
+        var allSessions = trendSessions.Count;
+        var finishedSessions = trendSessions.Count(u => u.Status == XySessionStatusEnum.Finished);
+        var interruptedSessions = trendSessions.Count(u => u.Status == XySessionStatusEnum.Interrupted);
         var trainingUsersByDate = trendSessions
             .GroupBy(u => u.StartTime.Date)
             .ToDictionary(u => u.Key, u => u.Select(x => x.ParticipantId).Distinct().Count());

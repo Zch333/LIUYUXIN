@@ -9,6 +9,7 @@ namespace Admin.NET.Application;
 [SugarTable("xy_export_job", "心忆轻训导出任务表")]
 [SugarIndex("idx_xy_export_job_status_lease", nameof(Status), OrderByType.Asc, nameof(LeaseUntil), OrderByType.Asc)]
 [SugarIndex("idx_xy_export_job_proj_status", nameof(ProjectId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
+[SugarIndex("idx_xy_export_job_data_req", nameof(DataRequestId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
 public class XyExportJob : EntityBaseTenantOrgDel
 {
     /// <summary>

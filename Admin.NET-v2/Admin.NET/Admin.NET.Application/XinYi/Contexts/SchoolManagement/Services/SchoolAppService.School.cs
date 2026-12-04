@@ -80,6 +80,8 @@ public partial class SchoolAppService
     [HttpPut("school"), DisplayName("心忆轻训更新学校")]
     public async Task UpdateSchool(UpdateXySchoolInput input)
     {
+        if (!await _schoolRep.IsAnyAsync(u => u.Id == input.Id))
+            throw Oops.Oh("学校不存在");
         // 校验编码唯一性（排除自身当前记录）
         if (await _schoolRep.IsAnyAsync(u => u.Code == input.Code && u.Id != input.Id))
             throw Oops.Oh("学校编码已存在");
@@ -101,9 +103,11 @@ public partial class SchoolAppService
         // 校验学校实体存在性
         var entity = await _schoolRep.GetByIdAsync(id) ?? throw Oops.Oh("学校不存在");
 
-        // 引用保护（规范 1.3）：存在关联班级或在册被试时禁止删除学校，防止子表数据孤儿化
+        // 引用保护（规范 1.3）：存在关联班级、科研项目或在册被试时禁止删除学校，防止子表数据孤儿化
         if (await _classRep.IsAnyAsync(u => u.SchoolId == id))
             throw Oops.Oh("学校下仍有班级，请先删除或迁移班级后再删除");
+        if (await _projectRep.IsAnyAsync(u => u.SchoolId == id))
+            throw Oops.Oh("学校下仍有科研项目关联，请先迁移或解绑项目后再删除");
         if (await _participantRep.IsAnyAsync(u => u.SchoolId == id))
             throw Oops.Oh("学校已有被试关联，请先迁移被试后再删除");
 
@@ -204,6 +208,8 @@ public partial class SchoolAppService
     [HttpPut("class"), DisplayName("心忆轻训更新班级")]
     public async Task UpdateClass(UpdateXyClassInput input)
     {
+        if (!await _classRep.IsAnyAsync(u => u.Id == input.Id))
+            throw Oops.Oh("班级不存在");
         await ValidateClassReferences(input.SchoolId, input.TeacherUserId, input.AdvisorUserId);
 
         // 使用 IgnoreColumns(true) 忽略覆盖公共元数据审计列

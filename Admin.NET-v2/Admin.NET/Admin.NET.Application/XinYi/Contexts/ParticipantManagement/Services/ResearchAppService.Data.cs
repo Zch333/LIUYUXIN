@@ -606,33 +606,49 @@ public partial class ResearchAppService
         var result = new Dictionary<long, double?>();
         if (responses.Count == 0) return result;
 
+        // 先收集所有量表待计算答卷 Id，单次批量查库并按 ResponseId 建索引，消除按量表 N+1 查询与 O(N×M) 内层扫描
+        var idsByScale = new Dictionary<long, List<long>>();
+        var allResponseIds = new HashSet<long>();
         foreach (var scaleGroup in responses.GroupBy(u => u.ScaleId))
         {
-            var scaleId = scaleGroup.Key;
             var t0Ids = scaleGroup.Where(u => u.TimePoint == XyScaleTimePointEnum.T0).Select(u => u.Id).ToList();
             var ids = t0Ids.Count >= 2 ? t0Ids : scaleGroup.Select(u => u.Id).ToList();
             if (ids.Count < 2)
             {
-                result[scaleId] = null;
+                result[scaleGroup.Key] = null;
                 continue;
             }
+            idsByScale[scaleGroup.Key] = ids;
+            foreach (var id in ids) allResponseIds.Add(id);
+        }
 
-            var answers = await _scaleAnswerRep.AsQueryable()
-                .Where(u => ids.Contains(u.ResponseId))
-                .Select(u => new { u.ResponseId, u.QuestionId, u.Score })
-                .ToListAsync();
+        if (allResponseIds.Count == 0) return result;
 
-            var questionOrder = answers.Select(u => u.QuestionId).Distinct().OrderBy(u => u).ToList();
+        var idList = allResponseIds.ToList();
+        var allAnswers = await _scaleAnswerRep.AsQueryable()
+            .Where(u => idList.Contains(u.ResponseId))
+            .Select(u => new { u.ResponseId, u.QuestionId, u.Score })
+            .ToListAsync();
+        var answersByResponse = allAnswers.ToLookup(u => u.ResponseId);
+
+        foreach (var (scaleId, ids) in idsByScale)
+        {
+            var questionOrder = ids
+                .SelectMany(id => answersByResponse[id])
+                .Select(u => u.QuestionId)
+                .Distinct()
+                .OrderBy(u => u)
+                .ToList();
             if (questionOrder.Count < 2)
             {
                 result[scaleId] = null;
                 continue;
             }
 
-            var matrix = new List<IReadOnlyList<double>>();
+            var matrix = new List<IReadOnlyList<double>>(ids.Count);
             foreach (var responseId in ids)
             {
-                var byQ = answers.Where(u => u.ResponseId == responseId).ToDictionary(u => u.QuestionId, u => (double)u.Score);
+                var byQ = answersByResponse[responseId].ToDictionary(u => u.QuestionId, u => (double)u.Score);
                 if (questionOrder.Any(q => !byQ.ContainsKey(q)))
                     continue; // 跳过未完成全题的答卷
                 matrix.Add(questionOrder.Select(q => byQ[q]).ToList());
