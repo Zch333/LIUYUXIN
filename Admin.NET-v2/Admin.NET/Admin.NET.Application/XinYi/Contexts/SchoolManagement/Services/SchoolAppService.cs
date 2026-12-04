@@ -180,16 +180,5 @@ public partial class SchoolAppService : IDynamicApiController, ITransient
     /// 可以直接将 InsertAsync 返回的 Task 返回给调用方，节省编译器生成的状态机开销。
     /// </remarks>
     private Task WriteAdminAudit(string action, long? participantId, long? projectId, string summary, object payload = null)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            UserId = _userManager.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            PayloadJson = payload == null ? null : JsonSerializer.Serialize(payload),
-            EventTime = DateTime.Now
-        });
-    }
+        => _auditRep.InsertAsync(XyAuditWriter.CreateEvent(_userManager.UserId, action, participantId, projectId, summary, payload));
 }

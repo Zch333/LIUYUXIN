@@ -3,7 +3,6 @@ using System.ComponentModel;
 using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 
 namespace Admin.NET.Application;
 
@@ -35,10 +34,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyGuardianConsent> _guardianConsentRep;
     private readonly SqlSugarRepository<XyRiskAlert> _riskAlertRep;
     private readonly SqlSugarRepository<XyDataLock> _dataLockRep;
-    private readonly IServiceScopeFactory _scopeFactory;
     private readonly SysCacheService _sysCacheService;
     private readonly SysOnlineUserService _sysOnlineUserService;
     private readonly ILogger<ComplianceAppService> _logger;
+    private readonly XyExportDownloadService _exportDownloadService;
 
     public ComplianceAppService(
         UserManager userManager,
@@ -57,10 +56,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyGuardianConsent> guardianConsentRep,
         SqlSugarRepository<XyRiskAlert> riskAlertRep,
         SqlSugarRepository<XyDataLock> dataLockRep,
-        IServiceScopeFactory scopeFactory,
         SysCacheService sysCacheService,
         SysOnlineUserService sysOnlineUserService,
-        ILogger<ComplianceAppService> logger)
+        ILogger<ComplianceAppService> logger,
+        XyExportDownloadService exportDownloadService)
     {
         _userManager = userManager;
         _accessGuard = accessGuard;
@@ -78,10 +77,10 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         _guardianConsentRep = guardianConsentRep;
         _riskAlertRep = riskAlertRep;
         _dataLockRep = dataLockRep;
-        _scopeFactory = scopeFactory;
         _sysCacheService = sysCacheService;
         _sysOnlineUserService = sysOnlineUserService;
         _logger = logger;
+        _exportDownloadService = exportDownloadService;
     }
 
     // ============================================================================
@@ -245,57 +244,17 @@ public class ComplianceAppService : IDynamicApiController, ITransient
     [HttpGet("export/download/{id:long}"), DisplayName("心忆轻训合规导出下载")]
     public async Task<FileResult> DownloadExport(long id)
     {
-        // 查询导出任务记录：不存在则 Fail Fast
         var exportJob = await _exportRep.GetByIdAsync(id) ?? throw Oops.Oh("导出任务不存在");
-        // 合规访问校验：确保当前用户有权下载该项目的导出文件（ABAC 数据范围控制）
         await EnsureComplianceProjectAccess(exportJob.ProjectId);
-        // 断言导出任务可下载：完成态 + 文件就绪 + 未过期
-        AssertExportDownloadable(exportJob);
 
-        // 客户端断开连接时中止文件读取与解密（RequestAborted 贯穿下载链路）
         var requestAborted = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
-        XyExportDownloadStream? download = null;
-        XyExportDownloadLog? downloadLog = null;
-        // 所有权转移标记：流已交给 FileStreamResult 管理，当前方法不再负责释放
-        var ownershipTransferred = false;
-        try
-        {
-            // 读取导出文件并验签解密：返回 XYENC3 分块解密流
-            download = await ReadExportForDownload(exportJob, requestAborted);
-
-            // 审阅报告 P0-2：验签通过只记 Started；终态 Completed/Aborted 由下载追踪流
-            // 在流传输结束（读到 EOF / 中途关闭）时回写，客户端无法伪造"下载完成"
-            // 这是关键的审计语义：Started 表示开始下载，Completed/Aborted 表示真正完成/中断
-            downloadLog = await _downloadLogRep.AsInsertable(new XyExportDownloadLog
-            {
-                ExportJobId = id,
-                DownloadUserId = _userManager.UserId,
-                DownloadTime = DateTime.Now,
-                IpAddress = ResolveClientIp(),
-                Status = XyExportDownloadStatusEnum.Started
-            }).ExecuteReturnEntityAsync();
-            await WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}");
-
-            // 流式响应：XYENC3 分块边解密边下发，避免全量明文驻留内存（P1-OOM）
-            // XyExportDownloadTrackingStream 包装解密流，在流关闭时自动回写审计终态
-            var trackedContent = new XyExportDownloadTrackingStream(download.Content, downloadLog.Id, _scopeFactory, _logger);
-            var result = new FileStreamResult(trackedContent, download.ContentType) { FileDownloadName = download.FileName };
-            // 标记所有权已转移：FileStreamResult 会负责释放流资源
-            ownershipTransferred = true;
-            return result;
-        }
-        catch
-        {
-            // 在 ASP.NET 接管流之前发生异常时，必须由当前方法释放解密流并终结 Started。
-            // 终结辅助方法自身只记录告警，绝不覆盖原始业务异常。
-            if (!ownershipTransferred)
-            {
-                if (download is not null) await DisposeDownloadContentAsync(download);
-                if (downloadLog is not null) await AbortDownloadLogAsync(downloadLog.Id);
-            }
-
-            throw;
-        }
+        return await _exportDownloadService.ExecuteDownloadAsync(
+            exportJob,
+            _userManager.UserId,
+            ResolveClientIp(),
+            "合规",
+            requestAborted,
+            () => WriteComplianceAudit("ExportDownload", null, exportJob.ProjectId, $"合规端下载导出文件：ExportJobId={id}"));
     }
 
     [HttpPost("download-log/page"), DisplayName("心忆轻训下载日志分页")]
@@ -713,90 +672,7 @@ public class ComplianceAppService : IDynamicApiController, ITransient
         return participant;
     }
 
-    // 下载前置校验（不变量）：导出必须处于 Completed 且文件就位才可下载，是验签与审计前的最后一道业务闸口
-    private static void AssertExportDownloadable(XyExportJob exportJob)
-    {
-        // 状态与文件双重校验：任一不满足即拒止，防止下载未生成或已被清理的文件
-        if (exportJob.Status != XyReviewStatusEnum.Completed || string.IsNullOrWhiteSpace(exportJob.FileUrl))
-            throw Oops.Oh("导出任务尚未生成完成，不能下载");
-        // 有效期边界：过期文件须重新申请，符合"导出数据限期可获取"的最小化留存原则
-        if (exportJob.ExpireTime.HasValue && exportJob.ExpireTime.Value < DateTime.Now)
-            throw Oops.Oh("导出文件已过期，请重新申请");
-    }
-
-    private static async Task<XyExportDownloadStream> ReadExportForDownload(XyExportJob exportJob, CancellationToken cancellationToken)
-    {
-        try
-        {
-            // XYENC3/XYENC2 必须用写入时的同一 AAD 验签；XYENC1 遗留文件由解密层忽略 AAD。
-            // XYENC3 先全量验签（pre-verify）再返回流式解密句柄，保证"验签成功才记下载审计"的语义不变。
-            return await XyExportFileStore.OpenVerifiedDownloadAsync(
-                exportJob.FileUrl, cancellationToken, XyExportJobWorker.BuildAssociatedData(exportJob));
-        }
-        // 文件缺失：统一业务话术，不暴露实际存储路径与内部目录结构
-        catch (FileNotFoundException)
-        {
-            throw Oops.Oh("导出文件不存在或已清理，请重新申请");
-        }
-        // 客户端主动中断下载：非错误场景，原样重抛交由框架处理
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        // 其他读取异常（验签失败/文件损坏等）：统一脱敏话术，内部细节不外泄
-        catch (Exception)
-        {
-            throw Oops.Oh("导出文件不可读取，请联系管理员复核");
-        }
-    }
-
-    // 前置失败兜底：异常路径下显式释放解密流，释放失败只告警不抛出，绝不掩盖原始业务异常
-    private async Task DisposeDownloadContentAsync(XyExportDownloadStream download)
-    {
-        try
-        {
-            await download.Content.DisposeAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "心忆合规导出下载前置失败，解密流释放失败");
-        }
-    }
-
-    // Started 终态裁决：仅当记录仍为 Started 才回写 Aborted，与追踪流的 Completed 互斥，防止终态被覆盖
-    private async Task AbortDownloadLogAsync(long logId)
-    {
-        try
-        {
-            await _downloadLogRep.AsUpdateable()
-                .SetColumns(u => new XyExportDownloadLog
-                {
-                    Status = XyExportDownloadStatusEnum.Aborted,
-                    CompletedTime = DateTime.Now
-                })
-                // 条件更新自带乐观并发保护：已被追踪流终结为 Completed 的记录不会被误改回 Aborted
-                .Where(u => u.Id == logId && u.Status == XyExportDownloadStatusEnum.Started)
-                .ExecuteCommandAsync();
-        }
-        catch (Exception ex)
-        {
-            // 终结失败仅告警：审计终态回写失败不应吞掉原始下载异常
-            _logger.LogWarning(ex, "心忆合规导出下载 Started 终结失败 LogId={LogId}", logId);
-        }
-    }
-
     // 审计事件统一写入入口（副作用）：所有合规端读取与审批/流转动作均经此留痕，操作者与时间由服务端权威生成
     private Task WriteComplianceAudit(string action, long? participantId, long? projectId, string summary)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            // 操作者取自服务端会话而非客户端参数，保证审计主体不可伪造
-            UserId = _userManager.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            EventTime = DateTime.Now
-        });
-    }
+        => _auditRep.InsertAsync(XyAuditWriter.CreateEvent(_userManager.UserId, action, participantId, projectId, summary));
 }

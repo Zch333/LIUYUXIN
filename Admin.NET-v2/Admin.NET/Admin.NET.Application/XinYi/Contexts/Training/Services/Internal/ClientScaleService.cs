@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Admin.NET.Core.Service;
 using Furion.FriendlyException;
 using SqlSugar;
 
@@ -16,7 +15,6 @@ public sealed class ClientScaleService : ITransient
     private readonly UserManager _userManager;
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
     private readonly SqlSugarRepository<XyProject> _projectRep;
-    private readonly SqlSugarRepository<XyClass> _classRep;
     private readonly SqlSugarRepository<XyScale> _scaleRep;
     private readonly SqlSugarRepository<XyScaleResponse> _scaleResponseRep;
     private readonly SqlSugarRepository<XyScaleAnswer> _scaleAnswerRep;
@@ -25,15 +23,13 @@ public sealed class ClientScaleService : ITransient
     private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
     private readonly SqlSugarRepository<XyRiskRule> _riskRuleRep;
     private readonly SqlSugarRepository<XyRiskAlert> _riskAlertRep;
-    private readonly SqlSugarRepository<XyNotification> _notificationRep;
-    private readonly SysMessageService _messageService;
+    private readonly ClientRiskAlertPublisher _riskAlertPublisher;
 
     public ClientScaleService(
         ClientGateService gate,
         UserManager userManager,
         SqlSugarRepository<XyParticipant> participantRep,
         SqlSugarRepository<XyProject> projectRep,
-        SqlSugarRepository<XyClass> classRep,
         SqlSugarRepository<XyScale> scaleRep,
         SqlSugarRepository<XyScaleResponse> scaleResponseRep,
         SqlSugarRepository<XyScaleAnswer> scaleAnswerRep,
@@ -42,14 +38,12 @@ public sealed class ClientScaleService : ITransient
         SqlSugarRepository<XyAuditEvent> auditRep,
         SqlSugarRepository<XyRiskRule> riskRuleRep,
         SqlSugarRepository<XyRiskAlert> riskAlertRep,
-        SqlSugarRepository<XyNotification> notificationRep,
-        SysMessageService messageService)
+        ClientRiskAlertPublisher riskAlertPublisher)
     {
         _gate = gate;
         _userManager = userManager;
         _participantRep = participantRep;
         _projectRep = projectRep;
-        _classRep = classRep;
         _scaleRep = scaleRep;
         _scaleResponseRep = scaleResponseRep;
         _scaleAnswerRep = scaleAnswerRep;
@@ -58,8 +52,7 @@ public sealed class ClientScaleService : ITransient
         _auditRep = auditRep;
         _riskRuleRep = riskRuleRep;
         _riskAlertRep = riskAlertRep;
-        _notificationRep = notificationRep;
-        _messageService = messageService;
+        _riskAlertPublisher = riskAlertPublisher;
     }
 
     /// <summary>
@@ -365,7 +358,7 @@ public sealed class ClientScaleService : ITransient
         });
 
         // 预警送达：站内通知 + 系统消息双通道触达班主任/导师
-        await PublishRiskAlert(participant, alert);
+        await _riskAlertPublisher.PublishAsync(participant, alert);
     }
 
     private sealed record ScoredScaleAnswer(long QuestionId, int SortNo, string Dimension, long OptionId, decimal Score);
@@ -471,39 +464,4 @@ public sealed class ClientScaleService : ITransient
         return null;
     }
 
-    private async Task PublishRiskAlert(XyParticipant participant, XyRiskAlert alert)
-    {
-        // 收件人收敛：仅班主任/导师，空收件人时静默跳过通知
-        var xyClass = await _classRep.GetByIdAsync(participant.ClassId);
-        var teacherUserIds = new[] { xyClass?.TeacherUserId, xyClass?.AdvisorUserId }
-            .Where(u => u.HasValue && u.Value > 0)
-            .Select(u => u!.Value)
-            .Distinct()
-            .ToList();
-        if (teacherUserIds.Count == 0) return;
-
-        // 文案分级：红色风险用强提醒标题；被试点仅脱敏编号，不泄露实名
-        var title = alert.RiskLevel >= XyRiskLevelEnum.Red ? "心忆轻训红色风险预警" : "心忆轻训风险预警";
-        var content = $"被试 {XyDataMasker.MaskCode(participant.ParticipantNo)} 触发{alert.RiskLevel}预警，请及时进入教师端处理。";
-
-        await _notificationRep.InsertRangeAsync(teacherUserIds.Select(userId => new XyNotification
-        {
-            UserId = userId,
-            Title = title,
-            Content = content,
-            IsRead = false
-        }).ToList());
-
-        // 双通道送达：站内通知落库 + 系统消息推送，保证教师在驾驶舱与消息中心均可见
-        await _messageService.SendUsers(new MessageInput
-        {
-            UserIds = teacherUserIds,
-            Title = title,
-            MessageType = alert.RiskLevel >= XyRiskLevelEnum.Red ? MessageTypeEnum.Error : MessageTypeEnum.Warning,
-            Message = content,
-            SendUserId = _userManager.UserId.ToString(),
-            SendUserName = "心忆轻训",
-            SendTime = DateTime.Now
-        });
-    }
 }

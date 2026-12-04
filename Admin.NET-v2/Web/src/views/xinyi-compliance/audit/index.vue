@@ -29,10 +29,10 @@
  */
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiComplianceAuditEvent } from '/@/api/xinyi';
+import { complianceApi, type XinyiComplianceAuditEvent } from '/@/api/xinyi';
 
 /** 审计事件列表（动作、摘要、时间） */
 const rows = ref<XinyiComplianceAuditEvent[]>([]);
 /** 页面挂载时加载审计记录 */
-onMounted(async () => (rows.value = (await xinyiApi.complianceAuditPage({ page: 1, pageSize: 50 }))?.items ?? []));
+onMounted(async () => (rows.value = (await complianceApi.auditPage({ page: 1, pageSize: 50 }))?.items ?? []));
 </script>

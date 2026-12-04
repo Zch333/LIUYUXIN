@@ -41,7 +41,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
     /// <summary>Admin.NET 核心框架的用户管理服务，处理账号创建、密码哈希等</summary>
     private readonly SysUserService _sysUserService;
     /// <summary>操作安全审计日志仓储</summary>
-    private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
+    private readonly XyAuditWriter _auditWriter;
     /// <summary>当前操作人上下文管理器，提供当前登录用户信息</summary>
     private readonly UserManager _userManager;
     private readonly StudentAccountProvisioningService _provisioning;
@@ -55,7 +55,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyAccountBatch> accountBatchRep,
         SqlSugarRepository<SysUser> sysUserRep,
         SysUserService sysUserService,
-        SqlSugarRepository<XyAuditEvent> auditRep,
+        XyAuditWriter auditWriter,
         UserManager userManager,
         StudentAccountProvisioningService provisioning,
         StudentAccountReadinessService readiness)
@@ -64,7 +64,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         _accountBatchRep = accountBatchRep;
         _sysUserRep = sysUserRep;
         _sysUserService = sysUserService;
-        _auditRep = auditRep;
+        _auditWriter = auditWriter;
         _userManager = userManager;
         _provisioning = provisioning;
         _readiness = readiness;
@@ -185,7 +185,7 @@ public class ParticipantAppService : IDynamicApiController, ITransient
         output.BatchId = batch.Id;
 
         // 写入批量导入审计日志：记录成功/失败数量和失败明细（合规要求）
-        await WriteAdminAudit("AccountImport", null, firstRow.ProjectId, $"批量导入学生账号：成功{output.SuccessCount}，失败{output.FailedCount}",
+        await _auditWriter.WriteAsync(_userManager.UserId, "AccountImport", null, firstRow.ProjectId, $"批量导入学生账号：成功{output.SuccessCount}，失败{output.FailedCount}",
             new { output.BatchNo, output.TotalCount, output.SuccessCount, output.FailedCount, output.FailedRows });
         return output;
     }
@@ -215,10 +215,10 @@ public class ParticipantAppService : IDynamicApiController, ITransient
 
             // 调用 Admin.NET 核心服务重置密码，返回新生成的明文密码
             var password = await _sysUserService.ResetPwd(new ResetPwdUserInput { Id = participant.UserId });
-            outputs.Add(ToProvisionOutput(participant, user, password, "PasswordReset"));
+            outputs.Add(StudentAccountProvisioningService.ToProvisionOutput(0, user.Account, user.RealName, participant.UserId, participant, password, "PasswordReset"));
 
             // 写入单条密码重置审计
-            await WriteAdminAudit("AccountResetPassword", participant.Id, participant.ProjectId, $"重置学生密码：{user.Account}/{participant.ParticipantNo}");
+            await _auditWriter.WriteAsync(_userManager.UserId, "AccountResetPassword", participant.Id, participant.ProjectId, $"重置学生密码：{user.Account}/{participant.ParticipantNo}");
         }
         return outputs;
     }
@@ -413,44 +413,13 @@ public class ParticipantAppService : IDynamicApiController, ITransient
             await _participantRep.AsUpdateable(participant).UpdateColumns(u => new { u.Status }).ExecuteCommandAsync();
 
             // 写入审计日志
-            await WriteAdminAudit(status == StatusEnum.Enable ? "AccountEnable" : "AccountDisable",
+            await _auditWriter.WriteAsync(_userManager.UserId, status == StatusEnum.Enable ? "AccountEnable" : "AccountDisable",
                 participant.Id, participant.ProjectId,
                 $"{(status == StatusEnum.Enable ? "启用" : "禁用")}学生账号：{participant.ParticipantNo}");
         }
     }
 
-    /// <summary>
-    /// 创建开通输出凭证的映射模型。
-    /// </summary>
-    private static XyAccountProvisionOutput ToProvisionOutput(XyParticipant participant, SysUser user, string initialPassword, string status)
-    {
-        return new XyAccountProvisionOutput
-        {
-            Account = user.Account,
-            RealName = user.RealName,
-            UserId = participant.UserId,
-            ParticipantId = participant.Id,
-            ParticipantNo = participant.ParticipantNo,
-            InitialPassword = initialPassword,
-            Status = status
-        };
-    }
 
-    /// <summary>
-    /// 插入管理端的操作审计记录。
-    /// 记录操作人、操作对象、操作内容和时间。
-    /// </summary>
-    private Task WriteAdminAudit(string action, long? participantId, long? projectId, string summary, object payload = null)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            UserId = _userManager.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            PayloadJson = payload == null ? null : JsonSerializer.Serialize(payload),
-            EventTime = DateTime.Now
-        });
-    }
+
+
 }

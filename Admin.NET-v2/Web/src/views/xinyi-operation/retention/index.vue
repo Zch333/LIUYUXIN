@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiMetricGrid from '/@/components/xinyi/XinyiMetricGrid.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { operationApi } from '/@/api/xinyi';
 
 type RetentionData = {
 	active7?: number;
@@ -24,5 +24,5 @@ const metrics = computed(() => [
 	{ label: '12周完成率 MVP', value: `${Math.round((data.value.completion12WeekMvp ?? 0) * 100)}%` },
 ]);
 
-onMounted(async () => (data.value = ((await xinyiApi.operationRetention()) as RetentionData) ?? {}));
+onMounted(async () => (data.value = ((await operationApi.retention()) as RetentionData) ?? {}));
 </script>

@@ -63,7 +63,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiTask } from '/@/api/xinyi';
+import { adminApi, type XinyiTask } from '/@/api/xinyi';
 
 // 任务类型与后端 XyTaskTypeEnum 对齐
 const taskTypes = [
@@ -92,7 +92,7 @@ const rules: FormRules = {
 const load = async () => {
 	loading.value = true;
 	try {
-		const res = await xinyiApi.taskPage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
+		const res = await adminApi.taskPage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
 		rows.value = res?.items ?? [];
 		total.value = res?.total ?? 0;
 	} finally {
@@ -116,7 +116,7 @@ const openDialog = (row?: XinyiTask) => {
 const remove = async (row: XinyiTask) => {
 	if (!row.id) return;
 	await ElMessageBox.confirm(`确认删除训练任务「${row.name}」？已有训练数据或计划引用时系统会拒绝删除。`, '删除任务', { type: 'warning' });
-	await xinyiApi.deleteTask(row.id);
+	await adminApi.deleteTask(row.id);
 	ElMessage.success('任务已删除');
 	await load();
 };
@@ -140,7 +140,7 @@ const save = async () => {
 	}
 	saving.value = true;
 	try {
-		await xinyiApi.saveTask(form);
+		await adminApi.saveTask(form);
 		ElMessage.success('任务已保存');
 		visible.value = false;
 		await load();

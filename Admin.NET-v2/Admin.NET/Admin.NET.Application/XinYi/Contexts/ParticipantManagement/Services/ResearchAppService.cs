@@ -4,7 +4,6 @@ using Furion.DatabaseAccessor;
 using Furion.FriendlyException;
 using Mapster;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Admin.NET.Application;
@@ -59,6 +58,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
     /// <summary>RCT 实验组别定义仓储</summary>
     private readonly SqlSugarRepository<XyRctGroup> _groupRep;
+    /// <summary>主动对照组阅读内容仓储</summary>
+    private readonly SqlSugarRepository<XyControlContent> _controlContentRep;
     /// <summary>随机分组日志记录仓储</summary>
     private readonly SqlSugarRepository<XyRandomizationRecord> _randomRep;
     /// <summary>训练会话记录仓储</summary>
@@ -73,10 +74,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyDataLock> _lockRep;
     /// <summary>数据导出申请工作单仓储</summary>
     private readonly SqlSugarRepository<XyExportJob> _exportRep;
-    /// <summary>导出下载审计日志仓储</summary>
-    private readonly SqlSugarRepository<XyExportDownloadLog> _downloadLogRep;
-    /// <summary>审计日志仓储</summary>
-    private readonly SqlSugarRepository<XyAuditEvent> _auditRep;
+    /// <summary>审计事件统一写入器</summary>
+    private readonly XyAuditWriter _auditWriter;
     /// <summary>HRV 生理记录仓储</summary>
     private readonly SqlSugarRepository<XyHrvRecord> _hrvRep;
     /// <summary>知情同意模板仓储（HRV 附加同意校验使用）</summary>
@@ -85,10 +84,8 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     private readonly SqlSugarRepository<XyConsentRecord> _consentRecordRep;
     /// <summary>权限守卫安全组件，提供用户角色和访问控制判定</summary>
     private readonly XyAccessGuard _accessGuard;
-    /// <summary>DI 作用域工厂：下载审计终态在 Action 返回后由追踪流独立作用域回写（P0-2）</summary>
-    private readonly IServiceScopeFactory _scopeFactory;
-    /// <summary>日志组件</summary>
-    private readonly ILogger<ResearchAppService> _logger;
+    /// <summary>导出文件受控下载权威服务</summary>
+    private readonly XyExportDownloadService _exportDownloadService;
 
     /// <summary>
     /// 构造函数 —— 装配各项仓储与守卫依赖，由 Furion DI 注入。
@@ -99,6 +96,7 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<SysUser> sysUserRep,
         SqlSugarRepository<XyParticipant> participantRep,
         SqlSugarRepository<XyRctGroup> groupRep,
+        SqlSugarRepository<XyControlContent> controlContentRep,
         SqlSugarRepository<XyRandomizationRecord> randomRep,
         SqlSugarRepository<XyTrainingSession> sessionRep,
         SqlSugarRepository<XyTrainingTrial> trialRep,
@@ -106,20 +104,19 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         SqlSugarRepository<XyScaleAnswer> scaleAnswerRep,
         SqlSugarRepository<XyDataLock> lockRep,
         SqlSugarRepository<XyExportJob> exportRep,
-        SqlSugarRepository<XyExportDownloadLog> downloadLogRep,
-        SqlSugarRepository<XyAuditEvent> auditRep,
+        XyAuditWriter auditWriter,
         SqlSugarRepository<XyHrvRecord> hrvRep,
         SqlSugarRepository<XyConsentTemplate> consentTemplateRep,
         SqlSugarRepository<XyConsentRecord> consentRecordRep,
         XyAccessGuard accessGuard,
-        IServiceScopeFactory scopeFactory,
-        ILogger<ResearchAppService> logger)
+        XyExportDownloadService exportDownloadService)
     {
         _projectRep = projectRep;
         _projectMemberRep = projectMemberRep;
         _sysUserRep = sysUserRep;
         _participantRep = participantRep;
         _groupRep = groupRep;
+        _controlContentRep = controlContentRep;
         _randomRep = randomRep;
         _sessionRep = sessionRep;
         _trialRep = trialRep;
@@ -127,14 +124,12 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
         _scaleAnswerRep = scaleAnswerRep;
         _lockRep = lockRep;
         _exportRep = exportRep;
-        _downloadLogRep = downloadLogRep;
-        _auditRep = auditRep;
+        _auditWriter = auditWriter;
         _hrvRep = hrvRep;
         _consentTemplateRep = consentTemplateRep;
         _consentRecordRep = consentRecordRep;
         _accessGuard = accessGuard;
-        _scopeFactory = scopeFactory;
-        _logger = logger;
+        _exportDownloadService = exportDownloadService;
     }
 
     // ---- 以下为跨能力共享方法 ----
@@ -218,15 +213,5 @@ public partial class ResearchAppService : IDynamicApiController, ITransient
     /// <param name="summary">操作描述</param>
     /// <param name="participantId">关联被试 Id（可选）</param>
     private Task WriteAudit(string action, long? projectId, string summary, long? participantId = null)
-    {
-        return _auditRep.InsertAsync(new XyAuditEvent
-        {
-            UserId = _accessGuard.UserId,
-            ParticipantId = participantId,
-            ProjectId = projectId,
-            Action = action,
-            Summary = summary,
-            EventTime = DateTime.Now
-        });
-    }
+        => _auditWriter.WriteAsync(_accessGuard.UserId, action, participantId, projectId, summary);
 }

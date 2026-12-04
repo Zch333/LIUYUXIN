@@ -60,7 +60,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiSchool } from '/@/api/xinyi';
+import { adminApi, type XinyiSchool } from '/@/api/xinyi';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -78,7 +78,7 @@ const rules: FormRules = {
 const load = async () => {
 	loading.value = true;
 	try {
-		const res = await xinyiApi.schoolPage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
+		const res = await adminApi.schoolPage({ page: query.page, pageSize: query.pageSize, keyword: query.keyword });
 		rows.value = res?.items ?? [];
 		total.value = res?.total ?? 0;
 	} finally {
@@ -108,7 +108,7 @@ const save = async () => {
 	await formRef.value?.validate();
 	saving.value = true;
 	try {
-		await xinyiApi.saveSchool(form);
+		await adminApi.saveSchool(form);
 		ElMessage.success('保存成功');
 		visible.value = false;
 		await load();
@@ -119,7 +119,7 @@ const save = async () => {
 
 const remove = async (row: XinyiSchool) => {
 	await ElMessageBox.confirm(`确认删除学校「${row.name}」？`, '提示', { type: 'warning' });
-	await xinyiApi.deleteSchool(row.id);
+	await adminApi.deleteSchool(row.id);
 	ElMessage.success('删除成功');
 	await load();
 };

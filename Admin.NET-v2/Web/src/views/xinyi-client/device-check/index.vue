@@ -47,7 +47,7 @@ import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import CardCalibration from '/@/training-engine/components/CardCalibration.vue';
 import { loadCalibration, saveCalibration, type CalibrationSnapshot } from '/@/training-engine/core/calibration';
-import { xinyiApi } from '/@/api/xinyi';
+import { clientApi } from '/@/api/xinyi';
 
 const router = useRouter();
 const checking = ref(false);
@@ -131,7 +131,7 @@ const checkAudio = async () => {
 
 const measureNetwork = async () => {
 	const start = performance.now();
-	await xinyiApi.deviceConfig();
+	await clientApi.deviceConfig();
 	return Math.round(performance.now() - start);
 };
 
@@ -151,7 +151,7 @@ const applyStaticChecks = () => {
 const runChecks = async () => {
 	checking.value = true;
 	try {
-		config.value = await xinyiApi.deviceConfig();
+		config.value = await clientApi.deviceConfig();
 		requiredKeys.value = config.value?.requiredKeys ?? requiredKeys.value;
 		applyStaticChecks();
 		const [latency, fps, audioOk] = await Promise.all([measureNetwork(), estimateFps(), checkAudio().catch(() => false)]);
@@ -193,7 +193,7 @@ const submit = async () => {
 	}
 	submitting.value = true;
 	try {
-		await xinyiApi.submitDeviceCheck({
+		await clientApi.submitDeviceCheck({
 			resultLevel: resultLevel.value,
 			browser: result.browser,
 			os: result.os,

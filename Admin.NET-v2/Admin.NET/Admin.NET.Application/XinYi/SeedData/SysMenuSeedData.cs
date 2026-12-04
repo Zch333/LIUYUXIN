@@ -81,7 +81,7 @@ public class SysMenuSeedData : ISqlSugarEntitySeedData<SysMenu>
             new SysMenu { Id = 1320100070301, Pid = 1320100070101, Title = "导出审批", Path = "/xinyi/compliance/export-approve", Name = "xinyiComplianceExportApprove", Component = "/xinyi-compliance/export-approve/index", Permission = "xinyi:compliance:export-approve", Icon = "ele-Finished", Type = MenuTypeEnum.Menu, CreateTime = SeedTime, OrderNo = 110 },
             new SysMenu { Id = 1320100070401, Pid = 1320100070101, Title = "下载日志", Path = "/xinyi/compliance/download-log", Name = "xinyiComplianceDownloadLog", Component = "/xinyi-compliance/download-log/index", Permission = "xinyi:compliance:audit", Icon = "ele-Download", Type = MenuTypeEnum.Menu, CreateTime = SeedTime, OrderNo = 120 },
             new SysMenu { Id = 1320100070501, Pid = 1320100070101, Title = "操作审计", Path = "/xinyi/compliance/audit", Name = "xinyiComplianceAudit", Component = "/xinyi-compliance/audit/index", Permission = "xinyi:compliance:audit", Icon = "ele-View", Type = MenuTypeEnum.Menu, CreateTime = SeedTime, OrderNo = 130 },
-            new SysMenu { Id = 1320100070601, Pid = 1320100070101, Title = "风险规则", Path = "/xinyi/compliance/risk-rule", Name = "xinyiComplianceRiskRule", Component = "/xinyi-compliance/risk-rule/index", Permission = "xinyi:admin:audit", Icon = "ele-Warning", Type = MenuTypeEnum.Menu, CreateTime = SeedTime, OrderNo = 140 },
+            new SysMenu { Id = 1320100070601, Pid = 1320100070101, Title = "风险规则", Path = "/xinyi/compliance/risk-rule", Name = "xinyiComplianceRiskRule", Component = "/xinyi-compliance/risk-rule/index", Permission = "xinyi:compliance:audit", Icon = "ele-Warning", Type = MenuTypeEnum.Menu, CreateTime = SeedTime, OrderNo = 140 },
         };
 
         AddApiButtons(menus);
@@ -119,7 +119,9 @@ public class SysMenuSeedData : ISqlSugarEntitySeedData<SysMenu>
             (1320100051201, "查询", "xinyi:admin:risk-rule:page"),
             (1320100051201, "保存", "xinyi:admin:risk-rule"),
             (1320100051301, "查询", "xinyi:admin:audit:page"),
+            (1320100051301, "审计查询访问", "xinyi:admin:audit"),
 
+            (1320100010201, "学生基础访问", "xinyi:client:view"),
             (1320100010201, "当前学生", "xinyi:client:me"),
             (1320100010201, "今日任务", "xinyi:client:today"),
             (1320100010701, "当前同意", "xinyi:client:consent:current"),
@@ -131,6 +133,7 @@ public class SysMenuSeedData : ISqlSugarEntitySeedData<SysMenu>
             (1320100010301, "开始Session", "xinyi:client:training:session:start"),
             (1320100010301, "上传Session", "xinyi:client:training:session:upload"),
             (1320100010301, "完成Session", "xinyi:client:training:session:finish"),
+            (1320100010401, "量表测评访问", "xinyi:client:scale"),
             (1320100010401, "待测评", "xinyi:client:scale:todo"),
             (1320100010401, "提交测评", "xinyi:client:scale:submit"),
             (1320100010501, "成长摘要", "xinyi:client:growth:summary"),
@@ -138,22 +141,30 @@ public class SysMenuSeedData : ISqlSugarEntitySeedData<SysMenu>
             (1320100010801, "提交申请", "xinyi:client:data-request"),
 
             (1320100030201, "教师首页", "xinyi:teacher:dashboard"),
+            (1320100030401, "班级查看", "xinyi:teacher:class-view"),
             (1320100030401, "班级概览", "xinyi:teacher:class:summary"),
+            (1320100030501, "关注名单查看", "xinyi:teacher:risk-view"),
             (1320100030501, "关注名单", "xinyi:teacher:class:risk-list"),
             (1320100030501, "被试摘要", "xinyi:teacher:participant:summary"),
+            (1320100030601, "风险处置", "xinyi:teacher:risk-handle"),
             (1320100030601, "风险处理", "xinyi:teacher:risk:handle"),
+            (1320100030701, "危机转介", "xinyi:teacher:referral"),
             (1320100030701, "转介查询", "xinyi:teacher:referral:page"),
 
             (1320100040201, "查询", "xinyi:research:project:page"),
             (1320100040201, "保存", "xinyi:research:project"),
+            (1320100040301, "被试查看", "xinyi:research:participant"),
             (1320100040301, "查询", "xinyi:research:participant:page"),
+            (1320100040401, "RCT管理", "xinyi:research:rct"),
             (1320100040401, "随机分组", "xinyi:research:rct:randomize"),
             (1320100040401, "锁定分组", "xinyi:research:rct:lock"),
+            (1320100040601, "科研报表查询", "xinyi:research:report"),
             (1320100040601, "Session查询", "xinyi:research:training:session:page"),
             (1320100040701, "Trial查询", "xinyi:research:training:session:trials"),
             (1320100040801, "响应查询", "xinyi:research:scale:response:page"),
             (1320100040801, "答案查询", "xinyi:research:scale:response:answers"),
             (1320100040901, "锁库", "xinyi:research:data-lock"),
+            (1320100041001, "科研导出操作", "xinyi:research:export"),
             (1320100041001, "导出申请", "xinyi:research:export:apply"),
 
             (1320100060201, "运营看板", "xinyi:operation:dashboard"),
@@ -163,8 +174,10 @@ public class SysMenuSeedData : ISqlSugarEntitySeedData<SysMenu>
             (1320100060501, "排行榜", "xinyi:operation:ranking"),
             (1320100060301, "积分成长", "xinyi:operation:growth"),
 
+            (1320100070201, "数据申请处理", "xinyi:compliance:data-request"),
             (1320100070201, "数据申请查询", "xinyi:compliance:data-request:page"),
             (1320100070201, "数据申请审批", "xinyi:compliance:data-request:approve"),
+            (1320100070301, "导出审批处理", "xinyi:compliance:export-approve"),
             (1320100070301, "导出查询", "xinyi:compliance:export:page"),
             (1320100070301, "导出审批", "xinyi:compliance:export:approve"),
             (1320100070401, "下载日志", "xinyi:compliance:download-log:page"),

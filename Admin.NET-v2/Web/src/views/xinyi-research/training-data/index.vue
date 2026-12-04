@@ -15,7 +15,7 @@
 			</template>
 
 			<el-table v-loading="loading" :data="rows" border stripe>
-				<el-table-column prop="id" label="Session ID" width="110" />
+				<el-table-column type="index" label="序号" width="70" />
 				<el-table-column prop="participantId" label="被试ID" width="100" />
 				<el-table-column prop="taskId" label="任务ID" width="90" />
 				<el-table-column prop="status" label="状态" width="90" />
@@ -25,6 +25,11 @@
 				<el-table-column prop="validTrialRate" label="有效率" width="100" />
 				<el-table-column prop="startTime" label="开始时间" min-width="170" />
 				<el-table-column prop="endTime" label="结束时间" min-width="170" />
+				<el-table-column label="操作" width="110" fixed="right">
+					<template #default="{ row }">
+						<el-button v-auth="'xinyi:research:report'" link type="primary" @click="openTrials(row)">Trial 明细</el-button>
+					</template>
+				</el-table-column>
 			</el-table>
 			<el-pagination class="xy-pager" background layout="total, prev, pager, next" :total="total" :current-page="query.page" :page-size="query.pageSize" @current-change="onPage" />
 		</XinyiSection>
@@ -33,12 +38,14 @@
 
 <script lang="ts" setup name="xinyiResearchTrainingData">
 import { onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useXinyiResearch } from '/@/stores/xinyiResearch';
 import ResearchLayout from '/@/layouts/ResearchLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
 import { researchApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 
+const router = useRouter();
 const researchStore = useXinyiResearch();
 const rows = ref<XinyiRecord[]>([]);
 const total = ref(0);
@@ -80,6 +87,11 @@ const reload = () => {
 const onPage = (page: number) => {
 	query.page = page;
 	load();
+};
+
+const openTrials = (row: XinyiRecord) => {
+	if (row.id == null) return;
+	void router.push({ path: '/xinyi/research/trial-data', query: { sessionId: String(row.id) } });
 };
 
 onMounted(load);

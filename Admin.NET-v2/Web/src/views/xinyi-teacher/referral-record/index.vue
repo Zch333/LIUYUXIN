@@ -14,7 +14,7 @@
 			</el-form>
 
 			<el-table v-loading="loading" :data="rows" border>
-				<el-table-column prop="id" label="记录ID" width="120" />
+				<el-table-column type="index" label="序号" width="70" />
 				<el-table-column prop="participantNo" label="匿名编号" min-width="160" />
 				<el-table-column prop="referralTo" label="转介去向" min-width="180" show-overflow-tooltip />
 				<el-table-column prop="remark" label="转介说明" min-width="260" show-overflow-tooltip />
@@ -26,11 +26,10 @@
 
 <script lang="ts" setup name="xinyiTeacherReferralRecord">
 import { onMounted, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId, type XinyiTeacherReferral } from '/@/api/xinyi';
+import { teacherApi, type XinyiId, type XinyiTeacherReferral } from '/@/api/xinyi';
 
 const loading = ref(false);
 const rows = ref<XinyiTeacherReferral[]>([]);
@@ -42,15 +41,13 @@ const query = reactive({
 const load = async () => {
 	loading.value = true;
 	try {
-		const result = await xinyiApi.referralPage({
+		const result = await teacherApi.referralPage({
 			page: 1,
 			pageSize: 50,
 			keyword: query.keyword || undefined,
 			participantId: query.participantId || undefined,
 		});
 		rows.value = result?.items ?? [];
-	} catch {
-		ElMessage.error('转介记录加载失败');
 	} finally {
 		loading.value = false;
 	}

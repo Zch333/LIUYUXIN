@@ -46,7 +46,7 @@ import { ElMessage } from 'element-plus';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiMetricGrid from '/@/components/xinyi/XinyiMetricGrid.vue';
-import { xinyiApi, XyPermission, type XinyiTodayOutput } from '/@/api/xinyi';
+import { clientApi, XyPermission, type XinyiTodayOutput } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const router = useRouter();
@@ -167,7 +167,7 @@ const goPrimaryAction = () => {
 /** 页面挂载时加载今日任务数据 */
 onMounted(async () => {
 	try {
-		today.value = await xinyiApi.today();
+		today.value = await clientApi.today();
 	} catch {
 		ElMessage.error('今日任务加载失败，请稍后重试');
 	}

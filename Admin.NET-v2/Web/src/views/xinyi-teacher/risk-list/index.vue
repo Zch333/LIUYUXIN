@@ -67,7 +67,7 @@ import { useRouter } from 'vue-router';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiIdInput from '/@/components/xinyi/XinyiIdInput.vue';
-import { xinyiApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
+import { teacherApi, type XinyiId, type XinyiRecord } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 import { isXinyiRiskNotificationTitle, useXinyiRiskHub } from '/@/composables/xinyi/useXinyiRiskHub';
 
@@ -106,7 +106,7 @@ const load = async () => {
 	}
 	loading.value = true;
 	try {
-		const result = (await xinyiApi.classRiskList(classId.value)) as XinyiClassRiskRow[] | null;
+		const result = (await teacherApi.classRiskList(classId.value)) as XinyiClassRiskRow[] | null;
 		rows.value = (result ?? []).map((item) => ({
 			...item,
 			lastTrainingDate: item.lastTrainingDate ? String(item.lastTrainingDate).slice(0, 10) : '-',
@@ -159,7 +159,7 @@ const submitReferral = async () => {
 	}
 	savingReferral.value = true;
 	try {
-		await xinyiApi.createReferral({
+		await teacherApi.createReferral({
 			participantId,
 			referralTo: referralForm.referralTo,
 			remark: referralForm.remark,

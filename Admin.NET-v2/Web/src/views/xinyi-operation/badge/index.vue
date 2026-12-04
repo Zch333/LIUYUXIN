@@ -39,7 +39,7 @@
 import { ElMessage } from 'element-plus';
 import { onMounted, reactive, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiId } from '/@/api/xinyi';
+import { operationApi, type XinyiId } from '/@/api/xinyi';
 
 type BadgeRow = {
 	id?: XinyiId;
@@ -55,7 +55,7 @@ const saving = ref(false);
 const form = reactive<BadgeRow>({ id: 0, name: '', ruleJson: '', isEnabled: true });
 
 const load = async () => {
-	const res = await xinyiApi.badgePage(query);
+	const res = await operationApi.badgePage(query);
 	rows.value = res?.items ?? [];
 	total.value = res?.total ?? 0;
 };
@@ -77,7 +77,7 @@ const save = async () => {
 	}
 	saving.value = true;
 	try {
-		await xinyiApi.saveBadge({ ...form });
+		await operationApi.saveBadge({ ...form });
 		ElMessage.success(form.id ? '勋章已更新' : '勋章已创建');
 		dialog.value = false;
 		await load();

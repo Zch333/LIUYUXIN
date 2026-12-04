@@ -32,7 +32,7 @@
 
 <script lang="ts" setup name="xinyiTrainingStroop">
 import { reactive, ref } from 'vue';
-import { xinyiApi, type XinyiRecord } from '/@/api/xinyi';
+import { clientApi, type XinyiRecord } from '/@/api/xinyi';
 import TrainingShell from '/@/training-engine/components/TrainingShell.vue';
 import InstructionPanel from '/@/training-engine/components/InstructionPanel.vue';
 import Countdown from '/@/training-engine/components/Countdown.vue';
@@ -57,7 +57,7 @@ let currentSeed = '';
 let neutralOnly = false;
 
 const shouldUseNeutralOnly = async () => {
-	const me = (await xinyiApi.me()) as XinyiRecord;
+	const me = (await clientApi.me()) as XinyiRecord;
 	const riskLevel = Number(((me.participant ?? {}) as XinyiRecord).riskLevel ?? 0);
 	return Number.isFinite(riskLevel) && riskLevel >= 1;
 };

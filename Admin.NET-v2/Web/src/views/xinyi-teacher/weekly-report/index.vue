@@ -18,7 +18,7 @@
 import { computed, onMounted, ref } from 'vue';
 import TeacherLayout from '/@/layouts/TeacherLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiTeacherWeeklyReport } from '/@/api/xinyi';
+import { teacherApi, type XinyiTeacherWeeklyReport } from '/@/api/xinyi';
 
 const loading = ref(false);
 const report = ref<XinyiTeacherWeeklyReport>();
@@ -40,7 +40,7 @@ const rows = computed(() => {
 const load = async () => {
 	loading.value = true;
 	try {
-		report.value = await xinyiApi.teacherWeeklyReport();
+		report.value = await teacherApi.weeklyReport();
 	} finally {
 		loading.value = false;
 	}

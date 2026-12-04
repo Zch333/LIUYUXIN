@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiMetricGrid from '/@/components/xinyi/XinyiMetricGrid.vue';
-import { xinyiApi } from '/@/api/xinyi';
+import { operationApi } from '/@/api/xinyi';
 
 type GrowthData = {
 	activePointRuleCount?: number;
@@ -28,5 +28,5 @@ const metrics = computed(() => [
 	{ label: '星尘流水总额', value: data.value.totalPoints ?? 0 },
 ]);
 
-onMounted(async () => (data.value = ((await xinyiApi.operationGrowth()) as GrowthData) ?? {}));
+onMounted(async () => (data.value = ((await operationApi.growth()) as GrowthData) ?? {}));
 </script>

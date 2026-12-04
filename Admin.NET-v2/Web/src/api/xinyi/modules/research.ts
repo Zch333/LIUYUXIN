@@ -134,4 +134,8 @@ export const researchApi = {
 	enterHrvManually: (data: XinyiRecord) => http.post<XinyiId>('/api/xinyi/research/hrv/manual-entry', data),
 	/** 分页查询 HRV 记录 POST /api/xinyi/research/hrv/page */
 	hrvPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiRecord>>('/api/xinyi/research/hrv/page', data),
+	/** 分页查询主动对照组阅读内容 */
+	controlContentPage: (data: XinyiPageQuery) => http.post<XinyiPageResult<XinyiControlContent>>('/api/xinyi/research/content/page', data),
+	/** 新增或更新主动对照组阅读内容 */
+	saveControlContent: (data: XinyiControlContent) => http.post<XinyiId>('/api/xinyi/research/content', data),
 };

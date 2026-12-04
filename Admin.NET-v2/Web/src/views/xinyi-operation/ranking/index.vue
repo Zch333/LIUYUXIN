@@ -11,11 +11,11 @@
 <script lang="ts" setup name="xinyiOperationRanking">
 import { onMounted, ref } from 'vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
-import { xinyiApi, type XinyiClientRankingRow } from '/@/api/xinyi';
+import { operationApi, type XinyiClientRankingRow } from '/@/api/xinyi';
 
 const rows = ref<XinyiClientRankingRow[]>([]);
 onMounted(async () => {
-	const data = await xinyiApi.ranking();
+	const data = await operationApi.ranking();
 	rows.value = (data ?? []) as XinyiClientRankingRow[];
 });
 </script>
