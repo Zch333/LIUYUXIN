@@ -918,6 +918,7 @@ public class XyFullLifecycleSimulationTests
         // 8. 科研端（项目负责人 / PI / 数据分析员）全流程 + 合规端审批与下载闭环
         // ====================================================================
         long exportJobId = 0;
+        long trialExportJobId = 0;
         long dataLockId = 0;
         using (var owner = ClientFor("xinyi_project_owner"))
         using (var pi = ClientFor("xinyi_pi"))
@@ -1097,12 +1098,30 @@ public class XyFullLifecycleSimulationTests
                 using var rej2 = await compliance.PostAsJsonAsync("/api/xinyi/compliance/download-log", new { }, ct);
                 Assert.True(IsErrorEnvelopeOrNon2xx(rej2, await rej2.Content.ReadAsStringAsync(ct)));
 
-                // Compliance approves export
+                // Also apply for trainingtrialdetails keyset-paginated streaming export while PilotProjectId is locked
+                var trialApplyOut = await PostResultAsync(owner, "/api/xinyi/research/export/apply", new
+                {
+                    projectId = PilotProjectId,
+                    datasetType = "trainingtrialdetails",
+                    applyReason = "自动化仿真：验证 trainingtrialdetails 键集分页流式加密导出"
+                }, ct);
+                trialExportJobId = trialApplyOut.TryGetProperty("id", out var teid) ? ReadInt64(teid)
+                    : (trialApplyOut.TryGetProperty("jobId", out var tjid) ? ReadInt64(tjid)
+                    : (trialApplyOut.ValueKind is JsonValueKind.Number or JsonValueKind.String ? ReadInt64(trialApplyOut) : 0L));
+                Assert.True(trialExportJobId > 0, $"Expected valid trialExportJobId, got {trialApplyOut}");
+
+                // Compliance approves both research exports
                 await PostResultAsync(compliance, "/api/xinyi/compliance/export/approve", new
                 {
                     id = exportJobId,
                     approved = true,
                     remark = "自动化仿真合规审批通过"
+                }, ct);
+                await PostResultAsync(compliance, "/api/xinyi/compliance/export/approve", new
+                {
+                    id = trialExportJobId,
+                    approved = true,
+                    remark = "自动化仿真合规审批通过(流式Trial导出)"
                 }, ct);
 
                 // Release data lock after export workflow verified
@@ -1155,6 +1174,7 @@ public class XyFullLifecycleSimulationTests
                 // Poll up to 40s for Sundial XyExportJobWorker (30s interval) to complete both research & personal export jobs
                 long personalExportJobId = 0;
                 bool researchReady = false;
+                bool trialExportReady = false;
                 bool personalReady = false;
 
                 for (var attempt = 0; attempt < 20; attempt++)
@@ -1167,19 +1187,22 @@ public class XyFullLifecycleSimulationTests
                         var hasFile = item.TryGetProperty("fileUrl", out var fu) && fu.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fu.GetString());
                         if (jId == exportJobId && status == 4 && hasFile)
                             researchReady = true;
-                        else if (jId != exportJobId)
+                        else if (jId == trialExportJobId && status == 4 && hasFile)
+                            trialExportReady = true;
+                        else if (jId != exportJobId && jId != trialExportJobId)
                         {
                             personalExportJobId = jId;
                             if (status == 4 && hasFile)
                                 personalReady = true;
                         }
                     }
-                    if (researchReady && (personalExportJobId == 0 || personalReady))
+                    if (researchReady && trialExportReady && (personalExportJobId == 0 || personalReady))
                         break;
                     await Task.Delay(2000, ct);
                 }
 
                 Assert.True(researchReady, $"Research export job {exportJobId} did not finish within 40s");
+                Assert.True(trialExportReady, $"Streaming trial export job {trialExportJobId} did not finish within 40s");
 
                 // 1. Researcher downloads approved de-identified research export -> HTTP 200 + non-empty bytes
                 using (var dlRes = await owner.GetAsync($"/api/xinyi/research/export/download/{exportJobId}", ct))
@@ -1187,6 +1210,19 @@ public class XyFullLifecycleSimulationTests
                     var bytes = await dlRes.Content.ReadAsByteArrayAsync(ct);
                     Assert.True(dlRes.IsSuccessStatusCode, $"Research export download failed HTTP {(int)dlRes.StatusCode}");
                     Assert.True(bytes.Length > 0, "Research export file should not be empty");
+                }
+
+                // 1b. Researcher downloads keyset-paginated streaming trainingtrialdetails export -> verify de-identified CSV + HMAC watermark
+                using (var trialDlRes = await owner.GetAsync($"/api/xinyi/research/export/download/{trialExportJobId}", ct))
+                {
+                    var csv = await trialDlRes.Content.ReadAsStringAsync(ct);
+                    Assert.True(trialDlRes.IsSuccessStatusCode, $"Streaming trial export download failed HTTP {(int)trialDlRes.StatusCode}");
+                    var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                    Assert.True(lines.Length >= 2, $"Expected header + >=1 trial row, got {lines.Length} lines.");
+                    Assert.Contains("SessionKey", lines[0], StringComparison.OrdinalIgnoreCase);
+                    Assert.Contains("SubjectKey", lines[0], StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("RealName", lines[0], StringComparison.OrdinalIgnoreCase);
+                    Assert.Contains("# HMACSHA256,", csv, StringComparison.Ordinal);
                 }
 
                 // 2. If student personal data export job was created, verify Purpose Isolation & Compliance download
@@ -1256,6 +1292,327 @@ public class XyFullLifecycleSimulationTests
 
     private static HttpClient CreateClient() =>
         new() { BaseAddress = new Uri(ApiBase!), Timeout = TimeSpan.FromSeconds(30) };
+
+    [Fact]
+    public async Task Simulation_Deep_Security_Concurrency_Streaming_And_Remaining_Routes()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("XINYI_HTTP_IT"), "1", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var baseUrl = (Environment.GetEnvironmentVariable("XINYI_API_BASE") ?? "http://127.0.0.1:5005").TrimEnd('/');
+        var ct = TestContext.Current.CancellationToken;
+        var failures = new List<string>();
+
+        async Task Step(string name, Func<Task> action)
+        {
+            try { await action(); }
+            catch (Exception ex) { failures.Add($"[{name}] {ex.GetType().Name}: {ex.Message}"); }
+        }
+
+        using var anon = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
+        HttpClient AuthClient(string token)
+        {
+            var c = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
+            c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return c;
+        }
+
+        var adminToken = await LoginAsync(anon, "xinyi_system_admin", DefaultPassword, ct);
+        var piToken = await LoginAsync(anon, "xinyi_pi", DefaultPassword, ct);
+        var ownerToken = await LoginAsync(anon, "xinyi_project_owner", DefaultPassword, ct);
+        var complianceToken = await LoginAsync(anon, "xinyi_compliance_officer", DefaultPassword, ct);
+        var stuReadyToken = await LoginAsync(anon, "xinyi_student_ready", DefaultPassword, ct);
+
+        using var admin = AuthClient(adminToken);
+        using var pi = AuthClient(piToken);
+        using var owner = AuthClient(ownerToken);
+        using var compliance = AuthClient(complianceToken);
+        using var stuReady = AuthClient(stuReadyToken);
+
+        // 1. Cover remaining untested admin & client routes
+        await Step("RemainingRoutes.Admin_ScalePage_ConsentPages_And_NotificationRead", async () =>
+        {
+            var scalePage = await PostResultAsync(admin, "/api/xinyi/admin/scale/page", new { page = 1, pageSize = 10 }, ct);
+            Assert.True(scalePage.GetProperty("total").GetInt32() >= 1);
+
+            var ctPage = await PostResultAsync(admin, "/api/xinyi/admin/consent-template/page", new { page = 1, pageSize = 10 }, ct);
+            Assert.True(ctPage.GetProperty("total").GetInt32() >= 1);
+
+            var gcPage = await PostResultAsync(admin, "/api/xinyi/admin/guardian-consent/page", new { page = 1, pageSize = 10 }, ct);
+            Assert.True(gcPage.TryGetProperty("items", out _));
+
+            var notifs = await GetResultAsync(stuReady, "/api/xinyi/client/notification/list?page=1&pageSize=10", ct);
+            if (notifs.TryGetProperty("items", out var nItems) && nItems.ValueKind == JsonValueKind.Array && nItems.GetArrayLength() > 0)
+            {
+                var nid = ReadInt64(nItems[0].GetProperty("id"));
+                await PostResultAsync(stuReady, "/api/xinyi/client/notification/read", new { id = nid }, ct);
+            }
+
+            // Verify /api/xinyi/admin/account/link rejects non-existent user cleanly (no 500)
+            using var linkResp = await admin.PostAsJsonAsync("/api/xinyi/admin/account/link", new
+            {
+                userId = 999999999999L,
+                projectId = PilotProjectId,
+                schoolId = PilotSchoolId,
+                classId = PilotClassId,
+                participantNo = $"SIM-LINK-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 100000}"
+            }, ct);
+            var linkBody = await linkResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(linkResp, linkBody), $"Expected domain error for non-existent link user: {linkBody}");
+            Assert.NotEqual(HttpStatusCode.InternalServerError, linkResp.StatusCode);
+        });
+
+        // 2. Scale L1 Cache Consistency (Update scale -> immediately reflected in Client ScaleDetail without waiting 30s TTL)
+        await Step("CacheConsistency.ScaleUpdate_Invalidates_L1_Cache_Immediately", async () =>
+        {
+            var scalePage = await PostResultAsync(admin, "/api/xinyi/admin/scale/page", new { page = 1, pageSize = 10 }, ct);
+            var firstScale = scalePage.GetProperty("items")[0];
+            var scaleId = ReadInt64(firstScale.GetProperty("id"));
+            var origName = firstScale.GetProperty("name").GetString()!;
+            var code = firstScale.GetProperty("code").GetString()!;
+            var version = firstScale.TryGetProperty("version", out var vEl) && vEl.ValueKind == JsonValueKind.String ? vEl.GetString()! : "1.0";
+            var scoringRuleJson = firstScale.TryGetProperty("scoringRuleJson", out var srEl) && srEl.ValueKind == JsonValueKind.String ? srEl.GetString() : null;
+            var isEnabled = !firstScale.TryGetProperty("isEnabled", out var enEl) || enEl.GetBoolean();
+
+            var detailBefore = await GetResultAsync(stuReady, $"/api/xinyi/client/scale/detail/{scaleId}", ct);
+            Assert.Equal(origName, detailBefore.GetProperty("name").GetString());
+
+            var updatedName = $"{origName}_SimCacheCheck";
+            try
+            {
+                await PostResultAsync(admin, "/api/xinyi/admin/scale", new
+                {
+                    id = scaleId,
+                    name = updatedName,
+                    code,
+                    version,
+                    scoringRuleJson,
+                    isEnabled
+                }, ct);
+
+                var detailAfter = await GetResultAsync(stuReady, $"/api/xinyi/client/scale/detail/{scaleId}", ct);
+                Assert.Equal(updatedName, detailAfter.GetProperty("name").GetString());
+            }
+            finally
+            {
+                await PostResultAsync(admin, "/api/xinyi/admin/scale", new
+                {
+                    id = scaleId,
+                    name = origName,
+                    code,
+                    version,
+                    scoringRuleJson,
+                    isEnabled
+                }, ct);
+            }
+        });
+
+        // 3. Fresh Student Full Adversarial Lifecycle:
+        //    Concurrent Scale Double-Submit Race -> Research ParticipantStatus -> Adversarial Trial Tampering (forged counts rejected, avgRt recalculated, EndTime clamped) -> PIPL Withdraw Immediate JWT Revocation
+        await Step("Lifecycle.FreshStudent_ConcurrentScale_Status_TrialTampering_And_PiplWithdraw_JwtRevocation", async () =>
+        {
+            var suffix = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 1000000;
+            var accName = $"sim_deep_{suffix}";
+            var partNo = $"P-DEEP-{suffix}";
+            var created = await PostResultAsync(admin, "/api/xinyi/admin/account/create", new
+            {
+                account = accName,
+                realName = $"深测学生{suffix}",
+                password = DefaultPassword,
+                participantNo = partNo,
+                projectId = PilotProjectId,
+                schoolId = PilotSchoolId,
+                classId = PilotClassId,
+                gradeName = "高一",
+                gender = "Female",
+                ageRange = "15-16",
+                isMinor = false
+            }, ct);
+            var partId = ReadInt64(created.GetProperty("participantId"));
+            var initPwd = created.TryGetProperty("initialPassword", out var ip) && ip.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ip.GetString()) ? ip.GetString()! : DefaultPassword;
+
+            var freshToken = await LoginAsync(anon, accName, initPwd, ct);
+            using var freshCli = AuthClient(freshToken);
+            var meBefore = await GetResultAsync(freshCli, "/api/xinyi/client/me", ct);
+            Assert.Equal(JsonValueKind.Object, meBefore.ValueKind);
+
+            // 3a. Sign consent
+            var curConsent = await GetResultAsync(freshCli, "/api/xinyi/client/consent/current", ct);
+            await PostResultAsync(freshCli, "/api/xinyi/client/consent/sign", new
+            {
+                templateId = ReadInt64(curConsent.GetProperty("templateId")),
+                confirmed = true,
+                signatureHash = $"sim-deep-{suffix}"
+            }, ct);
+
+            // 3b. Concurrent scale double-submit race test
+            var todoScales = await GetResultAsync(freshCli, "/api/xinyi/client/scale/todo", ct);
+            Assert.True(todoScales.ValueKind == JsonValueKind.Array && todoScales.GetArrayLength() > 0, "Expected >=1 todo scale for fresh student");
+            var scaleId = ReadInt64(todoScales[0].GetProperty("scaleId"));
+            var timePoint = todoScales[0].GetProperty("timePoint").GetInt32();
+            var detail = await GetResultAsync(freshCli, $"/api/xinyi/client/scale/detail/{scaleId}", ct);
+            var answers = new List<object>();
+            foreach (var q in detail.GetProperty("questions").EnumerateArray())
+            {
+                var fo = q.GetProperty("options")[0];
+                answers.Add(new
+                {
+                    questionId = ReadInt64(q.GetProperty("questionId")),
+                    optionId = ReadInt64(fo.GetProperty("optionId")),
+                    score = fo.GetProperty("score").GetDecimal()
+                });
+            }
+            var submitPayload = new { scaleId, timePoint, answers };
+            var t1 = freshCli.PostAsJsonAsync("/api/xinyi/client/scale/submit", submitPayload, ct);
+            var t2 = freshCli.PostAsJsonAsync("/api/xinyi/client/scale/submit", submitPayload, ct);
+            var responses = await Task.WhenAll(t1, t2);
+            int okCount = 0;
+            foreach (var r in responses)
+            {
+                var b = await r.Content.ReadAsStringAsync(ct);
+                Assert.NotEqual(HttpStatusCode.InternalServerError, r.StatusCode);
+                if (!IsErrorEnvelopeOrNon2xx(r, b)) okCount++;
+                r.Dispose();
+            }
+            Assert.True(okCount >= 1, "At least one concurrent scale submission should succeed");
+
+            // 3c. Cover /api/xinyi/research/participant/status (transition to Training)
+            await PostResultAsync(pi, "/api/xinyi/research/participant/status", new
+            {
+                id = partId,
+                status = (int)XyParticipantStatusEnum.Training,
+                remark = "自动化仿真：研究端状态流转至训练中"
+            }, ct);
+
+            // 3d. Adversarial Trial Tampering Defense:
+            //     1) Forged correctTrialsCount (4 instead of 3) must be rejected even with matching HMAC
+            //     2) Forged averageReactionTime=1ms & EndTime=+10 years -> server must recalculate avgRt=550ms and clamp EndTime
+            // Complete device check before starting training
+            await PostResultAsync(freshCli, "/api/xinyi/client/device/check-result", new
+            {
+                resultLevel = "Passed",
+                browser = "Chrome 130",
+                os = "Linux",
+                screen = "1920x1080",
+                dpr = 1.0m,
+                fullscreenSupported = true,
+                audioOk = true,
+                networkLatencyMs = 20.0m,
+                fpsEstimate = 60.0m,
+                rawJson = "{\"sim\":true}"
+            }, ct);
+
+            const long firstTaskId = 1320200000301L;
+            var startOut = await PostResultAsync(freshCli, "/api/xinyi/client/training/session/start", new
+            {
+                taskId = firstTaskId,
+                taskType = 1
+            }, ct);
+            var tamperedSessionId = ReadInt64(startOut.GetProperty("sessionId"));
+            var sessionToken = startOut.GetProperty("sessionToken").GetString()!;
+
+            var now = DateTime.UtcNow;
+            var rawTrials = new[]
+            {
+                new { taskId = firstTaskId, trialIndex = 1, trialType = "Target", difficultyLevel = "L1", stimulusType = "Text", stimulusContent = "T1", stimulusPayloadJson = "{}", scheduledShowTime = 1000.0, actualShowTime = 1002.0, timingErrorMs = 2.0, responseTime = 1402.0, reactionTimeMs = 400.0, keyPressed = "F", isCorrect = true, isTimeout = false, isFocusLost = false, isVisibilityHidden = false, isFullscreenExit = false, isLongFrame = false, isValidTrial = true },
+                new { taskId = firstTaskId, trialIndex = 2, trialType = "NonTarget", difficultyLevel = "L1", stimulusType = "Text", stimulusContent = "T2", stimulusPayloadJson = "{}", scheduledShowTime = 2000.0, actualShowTime = 2002.0, timingErrorMs = 2.0, responseTime = 2502.0, reactionTimeMs = 500.0, keyPressed = "J", isCorrect = true, isTimeout = false, isFocusLost = false, isVisibilityHidden = false, isFullscreenExit = false, isLongFrame = false, isValidTrial = true },
+                new { taskId = firstTaskId, trialIndex = 3, trialType = "Target", difficultyLevel = "L1", stimulusType = "Text", stimulusContent = "T3", stimulusPayloadJson = "{}", scheduledShowTime = 3000.0, actualShowTime = 3002.0, timingErrorMs = 2.0, responseTime = 3602.0, reactionTimeMs = 600.0, keyPressed = "F", isCorrect = true, isTimeout = false, isFocusLost = false, isVisibilityHidden = false, isFullscreenExit = false, isLongFrame = false, isValidTrial = true },
+                new { taskId = firstTaskId, trialIndex = 4, trialType = "NonTarget", difficultyLevel = "L1", stimulusType = "Text", stimulusContent = "T4", stimulusPayloadJson = "{}", scheduledShowTime = 4000.0, actualShowTime = 4002.0, timingErrorMs = 2.0, responseTime = 4702.0, reactionTimeMs = 700.0, keyPressed = "F", isCorrect = false, isTimeout = false, isFocusLost = false, isVisibilityHidden = false, isFullscreenExit = false, isLongFrame = false, isValidTrial = true }
+            };
+            var digests = rawTrials.Select(t => new XyTrialIntegrity.TrialDigest(
+                t.trialIndex, t.reactionTimeMs, t.isCorrect,
+                IsTimeout: t.isTimeout, IsFocusLost: t.isFocusLost,
+                IsVisibilityHidden: t.isVisibilityHidden, IsFullscreenExit: t.isFullscreenExit,
+                IsLongFrame: t.isLongFrame, IsValidTrial: t.isValidTrial,
+                DifficultyLevel: t.difficultyLevel)).ToList();
+
+            var forgedSig = XyTrialIntegrity.ComputeSignature(sessionToken, tamperedSessionId, 4, 4, digests);
+            using (var forgedResp = await freshCli.PostAsJsonAsync("/api/xinyi/client/training/session/upload", new
+            {
+                sessionId = tamperedSessionId,
+                projectId = PilotProjectId,
+                participantId = partId,
+                taskId = firstTaskId,
+                startTime = now.AddMinutes(-2),
+                endTime = now,
+                totalTrialsCount = 4,
+                correctTrialsCount = 4,
+                averageReactionTime = 550.0m,
+                integritySignature = forgedSig,
+                trials = rawTrials
+            }, ct))
+            {
+                var forgedBody = await forgedResp.Content.ReadAsStringAsync(ct);
+                Assert.True(IsErrorEnvelopeOrNon2xx(forgedResp, forgedBody),
+                    $"Expected forged correctTrialsCount to be rejected, got HTTP {(int)forgedResp.StatusCode}: {forgedBody}");
+            }
+
+            var validSig = XyTrialIntegrity.ComputeSignature(sessionToken, tamperedSessionId, 4, 3, digests);
+            await PostResultAsync(freshCli, "/api/xinyi/client/training/session/upload", new
+            {
+                sessionId = tamperedSessionId,
+                projectId = PilotProjectId,
+                participantId = partId,
+                taskId = firstTaskId,
+                startTime = now.AddMinutes(-2),
+                endTime = now.AddYears(10),
+                totalTrialsCount = 4,
+                correctTrialsCount = 3,
+                averageReactionTime = 1.0m,
+                deviceCheckSnapshotJson = "{\"fps\":60}",
+                qualityTelemetryJson = "{\"focusLost\":0}",
+                integritySignature = validSig,
+                trials = rawTrials
+            }, ct);
+
+            await PostResultAsync(freshCli, "/api/xinyi/client/training/session/finish", new { id = tamperedSessionId }, ct);
+
+            var sessPage = await PostResultAsync(owner, "/api/xinyi/research/training/session/page", new
+            {
+                projectId = PilotProjectId,
+                page = 1,
+                pageSize = 30
+            }, ct);
+            JsonElement? matched = null;
+            foreach (var item in sessPage.GetProperty("items").EnumerateArray())
+            {
+                if (ReadInt64(item.GetProperty("id")) == tamperedSessionId)
+                {
+                    matched = item;
+                    break;
+                }
+            }
+            Assert.True(matched.HasValue, $"Could not find finished session {tamperedSessionId}");
+            var s = matched.Value;
+            Assert.Equal(4, s.GetProperty("totalTrialsCount").GetInt32());
+            Assert.Equal(3, s.GetProperty("correctTrialsCount").GetInt32());
+            var avgRt = s.GetProperty("averageReactionTime").GetDouble();
+            Assert.InRange(avgRt, 549.0, 551.0);
+            var endTime = DateTime.Parse(s.GetProperty("endTime").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(endTime <= DateTime.Now.AddMinutes(10), $"Forged EndTime was not clamped: {endTime:O}");
+
+            // 3e. Submit PIPL Withdraw request & approve it -> existing JWT must be IMMEDIATELY rejected (401/403)
+            var withdrawReqId = ReadInt64(await PostResultAsync(freshCli, "/api/xinyi/client/data-request", new
+            {
+                requestType = (int)XyDataRequestTypeEnum.Withdraw,
+                reason = "自动化仿真：验证 PIPL 撤回同意后旧 JWT 即时失效"
+            }, ct));
+
+            await PostResultAsync(compliance, "/api/xinyi/compliance/data-request/approve", new
+            {
+                id = withdrawReqId,
+                approved = true,
+                remark = "同意撤回并触发即时令牌吊销"
+            }, ct);
+
+            using var revokedResp = await freshCli.GetAsync("/api/xinyi/client/me", ct);
+            var revokedBody = await revokedResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsDenied(revokedResp, revokedBody),
+                $"SECURITY BUG: Old JWT still accepted after PIPL Withdraw! HTTP {(int)revokedResp.StatusCode}: {Truncate(revokedBody)}");
+        });
+
+        Assert.True(failures.Count == 0, "Deep simulation failures:\n" + string.Join("\n", failures));
+    }
 
     private static async Task<string> LoginAsync(HttpClient client, string account, string password, CancellationToken ct)
     {

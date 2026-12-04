@@ -91,6 +91,7 @@ public partial class SchoolAppService
             await _scaleRep.AsUpdateable(existing)
                 .UpdateColumns(u => new { u.Name, u.Code, u.Version, u.ScoringRuleJson, u.IsEnabled })
                 .ExecuteCommandAsync();
+            XyMetadataCache.InvalidateScales();
             return input.Id;
         }
         // Id=0 走新增分支：插入后回写数据库主键（Int64 无损），供题目层挂载引用
@@ -102,6 +103,7 @@ public partial class SchoolAppService
             ScoringRuleJson = input.ScoringRuleJson,
             IsEnabled = input.IsEnabled
         }).ExecuteReturnEntityAsync();
+        XyMetadataCache.InvalidateScales();
         return newEntity.Id;
     }
 
@@ -141,6 +143,7 @@ public partial class SchoolAppService
         }
         // 题目与选项已清理完毕，最后删除量表定义本身，事务内保证三层结构整体删除
         await _scaleRep.DeleteAsync(entity);
+        XyMetadataCache.InvalidateScales();
     }
 
     /// <summary>
@@ -217,6 +220,7 @@ public partial class SchoolAppService
                 await update.UpdateColumns(u => new { u.SortNo, u.QuestionText, u.Dimension, u.IsReverseScored }).ExecuteCommandAsync();
             else
                 await update.UpdateColumns(u => new { u.ScaleId, u.SortNo, u.QuestionText, u.Dimension, u.IsReverseScored }).ExecuteCommandAsync();
+            XyMetadataCache.InvalidateScales();
             return input.Id;
         }
 
@@ -229,6 +233,7 @@ public partial class SchoolAppService
             Dimension = input.Dimension,
             IsReverseScored = input.IsReverseScored
         }).ExecuteReturnEntityAsync();
+        XyMetadataCache.InvalidateScales();
         return newEntity.Id;
     }
 
@@ -250,6 +255,7 @@ public partial class SchoolAppService
         // 级联删除该题目的所有选项配置
         await _scaleOptionRep.DeleteAsync(u => u.QuestionId == id);
         await _scaleQuestionRep.DeleteAsync(entity);
+        XyMetadataCache.InvalidateScales();
     }
 
     /// <summary>
@@ -309,6 +315,7 @@ public partial class SchoolAppService
                 await update.UpdateColumns(u => new { u.OptionText, u.Score, u.SortNo }).ExecuteCommandAsync();
             else
                 await update.UpdateColumns(u => new { u.QuestionId, u.OptionText, u.Score, u.SortNo }).ExecuteCommandAsync();
+            XyMetadataCache.InvalidateScales();
             return input.Id;
         }
 
@@ -320,6 +327,7 @@ public partial class SchoolAppService
             Score = input.Score,
             SortNo = input.SortNo
         }).ExecuteReturnEntityAsync();
+        XyMetadataCache.InvalidateScales();
         return newEntity.Id;
     }
 
@@ -338,5 +346,6 @@ public partial class SchoolAppService
 
         // 通过保护检查后物理删除该选项
         await _scaleOptionRep.DeleteAsync(entity);
+        XyMetadataCache.InvalidateScales();
     }
 }

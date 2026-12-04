@@ -25,7 +25,7 @@ public partial class SchoolAppService
     [HttpPost("consent-template/page"), DisplayName("心忆轻训知情同意模板分页")]
     public async Task<SqlSugarPagedList<XyAdminConsentTemplateOutput>> ConsentTemplatePage(XyPageInput input)
     {
-        return await _consentTemplateRep.AsQueryable()
+        var page = await _consentTemplateRep.AsQueryable()
             .WhereIF(!string.IsNullOrWhiteSpace(input.Keyword), u => u.Title.Contains(input.Keyword))
             .OrderByDescending(u => u.CreateTime)
             .Select(u => new XyAdminConsentTemplateOutput
@@ -33,14 +33,19 @@ public partial class SchoolAppService
                 Id = u.Id,
                 Title = u.Title,
                 Version = u.Version,
-                // 正文只截取前 200 字符作为摘要，减少列表页网络传输量
-                // 📘 三元表达式：condition ? valueIfTrue : valueIfFalse
-                // 表达式树不支持 Range/Index（CS8790/CS8792），用 Substring
-                ContentSummary = u.Content.Length <= 200 ? u.Content : u.Content.Substring(0, 200) + "...",
+                ContentSummary = u.Content,
                 IsEnabled = u.IsEnabled,
                 CreateTime = u.CreateTime
             })
             .ToPagedListAsync(input.Page, input.PageSize);
+
+        // 在内存对当页结果截断摘要，避免 SqlSugar 三元 Substring+拼接 在 SQLite/多库方言下生成非法 SQL
+        foreach (var item in page.Items)
+        {
+            if (!string.IsNullOrEmpty(item.ContentSummary) && item.ContentSummary.Length > 200)
+                item.ContentSummary = item.ContentSummary[..200] + "...";
+        }
+        return page;
     }
 
     /// <summary>

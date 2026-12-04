@@ -289,7 +289,8 @@ public class XyExportJobWorker : IJob
         var fileName = $"xy_export_{job.Id}_{SafeFilePart(job.DatasetType)}_{DateTime.Now:yyyyMMddHHmmss}_{attemptId:N}.csv";
 
         // 大体量 Trial 明细采用键集游标流式直写加密管道，堆内存恒定 O(1)
-        if (string.Equals(job.DatasetType, "trials", StringComparison.OrdinalIgnoreCase))
+        var normalizedDatasetType = (job.DatasetType ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedDatasetType is "trainingtrialdetails" or "triallongtable" or "trials")
         {
             return await XyExportFileStore.WriteExportV3Async(
                 relativeDirectory,
