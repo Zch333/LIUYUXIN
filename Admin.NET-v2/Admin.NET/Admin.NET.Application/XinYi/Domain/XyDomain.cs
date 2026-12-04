@@ -851,6 +851,37 @@ public static class XyStratify
     }
 
     /// <summary>
+    /// 区组置换随机（permuted block）：按比例展开的槽位序列即一个区组，每个区组独立用 <paramref name="random"/> 洗牌后依次发放。
+    /// 保证每满一个区组各组人数严格符合比例，且不足一个区组的尾部（含单人分层桶）随机落组，
+    /// 而非固定偏向槽位序列首位组别。相同种子下结果完全可复现。
+    /// </summary>
+    /// <param name="count">待分配人数</param>
+    /// <param name="blockSlots">一个区组的槽位（按 Ratio 展开的组别序列）</param>
+    /// <param name="random">确定性随机源</param>
+    /// <returns>长度为 <paramref name="count"/> 的组别分配序列</returns>
+    public static List<TGroup> AllocatePermutedBlocks<TGroup>(int count, IReadOnlyList<TGroup> blockSlots, Random random)
+    {
+        ArgumentNullException.ThrowIfNull(blockSlots);
+        ArgumentNullException.ThrowIfNull(random);
+        if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+        if (count > 0 && blockSlots.Count == 0) throw new ArgumentException("区组槽位不能为空", nameof(blockSlots));
+
+        var result = new List<TGroup>(count);
+        var block = new TGroup[blockSlots.Count];
+        while (result.Count < count)
+        {
+            for (var i = 0; i < block.Length; i++) block[i] = blockSlots[i];
+            for (var i = block.Length - 1; i > 0; i--)
+            {
+                var j = random.Next(i + 1);
+                (block[i], block[j]) = (block[j], block[i]);
+            }
+            result.AddRange(block.Take(count - result.Count));
+        }
+        return result;
+    }
+
+    /// <summary>
     /// 按组比例（Ratio）展开生成加权槽列表。
     /// 例如 ratios = [2, 2, 1] => 生成 [0, 0, 1, 1, 2]（组 0 有 2 个槽，组 1 有 2 个，组 2 有 1 个）。
     /// 然后可以对槽列表洗牌（Shuffle），再按顺序依次分配被试。

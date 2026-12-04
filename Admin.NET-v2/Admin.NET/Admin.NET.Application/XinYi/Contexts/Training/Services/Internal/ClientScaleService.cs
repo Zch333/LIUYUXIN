@@ -445,23 +445,4 @@ public sealed class ClientScaleService : ITransient
         }).ToList();
     }
 
-    /// <summary>
-    /// 从风险规则JSON中解析总分阈值。支持 {"minScore": 20} 格式。
-    /// </summary>
-    private static decimal? TryParseRiskThreshold(string ruleJson)
-    {
-        if (string.IsNullOrWhiteSpace(ruleJson)) return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(ruleJson);
-            if (doc.RootElement.TryGetProperty("minScore", out var el) && el.TryGetDecimal(out var val))
-                return val;
-        }
-        catch (JsonException)
-        {
-            throw Oops.Oh("风险规则JSON格式错误，请检查规则配置");
-        }
-        return null;
-    }
-
 }

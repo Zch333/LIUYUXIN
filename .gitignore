@@ -69,3 +69,6 @@ Admin.NET-v2/Admin.NET/Admin.NET.Core/Service/APIJSON/用例APIFOX.json
 
 docs/
 docs
+
+# XinYi 导出密文落盘目录（运行时生成的被试数据，严禁入库）
+**/App_Data/xinyi-export/

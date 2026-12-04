@@ -12,6 +12,23 @@ namespace Admin.NET.Application;
 /// </summary>
 public class XyPageInput : BasePageInput
 {
+    /// <summary>单页最大条数：分页接口不是批量导出通道，整表拉取必须走导出审批 + 水印流程。</summary>
+    public const int MaxPageSize = 200;
+
+    /// <summary>当前页码，小于 1 时按第 1 页处理。</summary>
+    public override int Page
+    {
+        get => field;
+        set => field = Math.Max(1, value);
+    } = 1;
+
+    /// <summary>页容量，钳制在 [1, <see cref="MaxPageSize"/>]，防止超大页绕过导出审批或耗尽内存。</summary>
+    public override int PageSize
+    {
+        get => field;
+        set => field = Math.Clamp(value, 1, MaxPageSize);
+    } = 20;
+
     /// <summary>研究项目 Id 筛选（可为 null，表示不按项目过滤）</summary>
     public long? ProjectId { get; set; }
     /// <summary>学校 Id 筛选</summary>

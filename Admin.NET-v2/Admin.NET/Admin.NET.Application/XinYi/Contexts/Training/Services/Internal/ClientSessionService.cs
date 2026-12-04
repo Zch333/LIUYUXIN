@@ -603,11 +603,10 @@ public sealed class ClientSessionService : ITransient
         // 并联 AR(1) 情绪惯性（BLUE.MD 10B 补丁 F）：不替换静态词表规则，仅可能抬高等级
         var riskLevel = decision.RiskLevel;
         var dynamicsReason = string.Empty;
-        var (todayStress, recentSeries) = await LoadStressSeries(participant.Id);
-        // 将本次日志压力并入序列尾部再分析（时序正序，末位当日）
-        var seriesForDynamics = recentSeries.Count > 0
-            ? recentSeries.Concat([todayStress > 0 ? todayStress : ExtractMoodStress(trials[0].StimulusPayloadJson)]).ToList()
-            : [ExtractMoodStress(trials[0].StimulusPayloadJson)];
+        // 本 Session 已在同一事务内置为 Finished，历史序列必须排除自身，再把本次压力恰好追加一次到尾部；
+        // 否则末位样本重复会人为抬高 AR(1) 惯性 ρ，制造虚假橙色预警。
+        var (_, recentSeries) = await LoadStressSeries(participant.Id, excludeSessionId: session.Id);
+        List<double> seriesForDynamics = [.. recentSeries, ExtractMoodStress(trials[0].StimulusPayloadJson)];
         var dynamics = XyAffectiveDynamics.Analyze(seriesForDynamics);
         if (dynamics.HasEnoughData
             && (dynamics.Inertia >= XyAffectiveDynamics.HighInertiaThreshold
@@ -819,13 +818,14 @@ public sealed class ClientSessionService : ITransient
     /// 读取当日与近 7 日情绪日志压力序列。
     /// 压力口径：mood 1~5 映射为 stress=6-mood（越高压力越大）；无数据返回空，安全阀不触发。
     /// </summary>
-    private async Task<(double TodayStress, List<double> Recent7Days)> LoadStressSeries(long participantId)
+    private async Task<(double TodayStress, List<double> Recent7Days)> LoadStressSeries(long participantId, long excludeSessionId = 0)
     {
         var since = DateTime.Today.AddDays(-7);
         // 取近 7 日已完成的情绪日志 Session；无数据返回空序列，难度安全阀自然不触发
         var emotionSessions = await _sessionRep.AsQueryable()
             .Where(u =>
                 u.ParticipantId == participantId
+                && u.Id != excludeSessionId
                 && u.TaskType == XyTaskTypeEnum.EmotionLog
                 && u.Status == XySessionStatusEnum.Finished
                 && u.StartTime >= since)

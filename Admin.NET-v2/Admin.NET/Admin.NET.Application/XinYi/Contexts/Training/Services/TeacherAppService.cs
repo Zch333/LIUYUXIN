@@ -312,6 +312,16 @@ public class TeacherAppService : IDynamicApiController, ITransient
         // 处理动作是写操作，权限校验比其他查询场景更关键，放在落库前完成越权拦截
         await EnsureTeacherClassAccess(participant.ClassId);
 
+        // 并发闸门：先以条件更新抢占关闭权，只有一个请求能从未关闭进入 Closed，
+        // 避免两名教师同时处理同一预警时重复写入随访与转介记录。
+        var processedTime = DateTime.Now;
+        var closed = await _riskAlertRep.AsUpdateable()
+            .SetColumns(u => u.Status == XyReviewStatusEnum.Closed)
+            .SetColumns(u => u.ProcessedTime == processedTime)
+            .Where(u => u.Id == alert.Id && u.Status != XyReviewStatusEnum.Closed)
+            .ExecuteCommandAsync();
+        if (closed == 0) throw Oops.Oh("风险预警已处理，请勿重复提交");
+
         // 录入防线随访关怀记录
         // 处理闭环第一步：随访记录是教师关怀动作的存档，RecheckTime 同时成为后续复测提醒的调度来源
         await _followupRep.InsertAsync(new XyFollowupRecord
@@ -335,12 +345,6 @@ public class TeacherAppService : IDynamicApiController, ITransient
                 Remark = "教师处理风险预警时触发转介"
             });
         }
-
-        // 归档关闭该预警事件，完成风险控制闭环
-        // 状态流转：Pending → Closed 并记录处理时间，Closed 是预警生命周期的终态，后续不可再提交处理
-        alert.Status = XyReviewStatusEnum.Closed;
-        alert.ProcessedTime = DateTime.Now;
-        await _riskAlertRep.AsUpdateable(alert).UpdateColumns(u => new { u.Status, u.ProcessedTime }).ExecuteCommandAsync();
 
         // 剩余高危核查：是否存在其他仍处于 Pending 且橙色及以上的预警，决定当前学生风险等级能否降级
         var hasPendingHighRiskAlert = await _riskAlertRep.AsQueryable()
@@ -411,8 +415,8 @@ public class TeacherAppService : IDynamicApiController, ITransient
         if (days < 1) days = 7;
         if (days > 30) days = 30;
 
-        var total = await _participantRep.AsQueryable().Where(u => u.ClassId == id).CountAsync();
         var pIds = await _participantRep.AsQueryable().Where(u => u.ClassId == id).Select(u => u.Id).ToListAsync();
+        var total = pIds.Count;
         // 趋势统计窗口：起始日含今天回推 days-1 天，结束日取明天零点做开区间上界，保证统计边界与"最近 N 天"口径一致
         var startDate = DateTime.Today.AddDays(-days + 1);
         var endExclusive = DateTime.Today.AddDays(1);

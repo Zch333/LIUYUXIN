@@ -27,6 +27,7 @@
 import { http, resolveApiUrl } from './base';
 import { axiosInstance } from '/@/utils/axios-utils';
 import type {
+	XinyiControlContent,
 	XinyiId,
 	XinyiPageQuery,
 	XinyiPageResult,

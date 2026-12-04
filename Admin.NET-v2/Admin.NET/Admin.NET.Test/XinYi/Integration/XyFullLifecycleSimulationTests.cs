@@ -15,6 +15,7 @@ namespace Admin.NET.Test.XinYi.Integration;
 /// 覆盖全部 12 个业务角色、14 个种子账号与 6 大业务域（学生端/教师端/科研端/管理端/合规端/运营端）跨角色闭环。
 /// </para>
 /// </summary>
+[TestCaseOrderer(typeof(XySimulationOrderer))]
 public class XyFullLifecycleSimulationTests
 {
     private const string DefaultSm2PublicKey =
@@ -37,7 +38,7 @@ public class XyFullLifecycleSimulationTests
 
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-    [Fact]
+    [Fact, XySimulationOrder(1)]
     public async Task Simulation_Full_Roles_Features_And_Lifecycle()
     {
         Assert.SkipUnless(LiveEnabled && !string.IsNullOrWhiteSpace(ApiBase),
@@ -507,14 +508,27 @@ public class XyFullLifecycleSimulationTests
 
                 if (alertId.HasValue && alertId.Value > 0)
                 {
-                    await PostResultAsync(teacher, "/api/xinyi/teacher/risk/handle", new
+                    // 并发闸门：两名教师同时处理同一预警，只允许一个成功，另一个必须被拒且不重复写随访记录
+                    var handlePayload = new
                     {
                         alertId = alertId.Value,
                         followupMethod = 1,
                         interviewSummary = "自动化仿真面谈：已安抚情绪并安排复查",
                         isReferralTriggered = false,
                         recheckDays = 7
-                    }, ct);
+                    };
+                    var handleResponses = await Task.WhenAll(
+                        teacher.PostAsJsonAsync("/api/xinyi/teacher/risk/handle", handlePayload, ct),
+                        teacher.PostAsJsonAsync("/api/xinyi/teacher/risk/handle", handlePayload, ct));
+                    var handleSuccesses = 0;
+                    foreach (var resp in handleResponses)
+                    {
+                        using (resp)
+                        {
+                            if (!IsErrorEnvelopeOrNon2xx(resp, await resp.Content.ReadAsStringAsync(ct))) handleSuccesses++;
+                        }
+                    }
+                    Assert.True(handleSuccesses == 1, $"Concurrent HandleRisk must succeed exactly once, got {handleSuccesses}");
                 }
 
                 var refId = await PostResultAsync(teacher, "/api/xinyi/teacher/referral/create", new
@@ -1298,7 +1312,7 @@ public class XyFullLifecycleSimulationTests
     private static HttpClient CreateClient() =>
         new() { BaseAddress = new Uri(ApiBase!), Timeout = TimeSpan.FromSeconds(30) };
 
-    [Fact]
+    [Fact, XySimulationOrder(2)]
     public async Task Simulation_Deep_Security_Concurrency_Streaming_And_Remaining_Routes()
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("XINYI_HTTP_IT"), "1", StringComparison.OrdinalIgnoreCase))
@@ -1696,6 +1710,27 @@ public class XyFullLifecycleSimulationTests
             var dupBody = await dupExportResp.Content.ReadAsStringAsync(ct);
             Assert.True(IsErrorEnvelopeOrNon2xx(dupExportResp, dupBody),
                 $"SubmitDataRequest allowed duplicate in-flight Export request: {Truncate(dupBody)}");
+
+            // 4e. 分页上限：超大 pageSize 不能绕过导出审批整表拉取，服务端必须钳制到 MaxPageSize
+            var analystClient = AuthClient(await LoginAsync(anon, "xinyi_data_analyst", DefaultPassword, ct));
+            var hugePage = await PostResultAsync(analystClient, "/api/xinyi/research/participant/page",
+                new { page = 0, pageSize = 10_000_000, projectId = PilotProjectId }, ct);
+            Assert.Equal(XyPageInput.MaxPageSize, hugePage.GetProperty("pageSize").GetInt32());
+            Assert.Equal(1, hugePage.GetProperty("page").GetInt32());
+            Assert.True(hugePage.GetProperty("items").GetArrayLength() <= XyPageInput.MaxPageSize);
+
+            // 4f. RCT 分组整体锁定后禁止追加新组别（主流程已对试点项目执行 rct/lock）
+            var ownerClient = AuthClient(await LoginAsync(anon, "xinyi_project_owner", DefaultPassword, ct));
+            using var addAfterLockResp = await ownerClient.PostAsJsonAsync("/api/xinyi/research/rct/group", new
+            {
+                projectId = PilotProjectId,
+                groupCode = "LATE",
+                blindLabel = "迟到组",
+                ratio = 1
+            }, ct);
+            var addAfterLockBody = await addAfterLockResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(addAfterLockResp, addAfterLockBody) && addAfterLockBody.Contains("RCT分组已锁定"),
+                $"SaveRctGroup allowed adding a group after RCT lock: {Truncate(addAfterLockBody)}");
         });
 
         Assert.True(failures.Count == 0, "Deep simulation failures:\n" + string.Join("\n", failures));

@@ -91,6 +91,10 @@ public partial class ResearchAppService
             return entity.Id;
         }
 
+        // 分组已整体锁定（盲态固化）后禁止追加新组别，否则锁定后的组配置与随机化证据链不再一致。
+        if (await _groupRep.IsAnyAsync(u => u.ProjectId == input.ProjectId && u.IsLocked))
+            throw Oops.Oh("RCT分组已锁定，不能新增组别");
+
         // 新增组别默认未锁定，等待后续 LockRct 固锁盲态配置后进入证据链。
         var newEntity = await _groupRep.AsInsertable(new XyRctGroup
         {
@@ -269,19 +273,18 @@ public partial class ResearchAppService
         {
             var bucketSeed = XyHash.DeterministicSeed(input.RandomSeed, bucket.Key);
             var rnd = new Random(bucketSeed);
-            var shuffled = FisherYatesShuffle(bucket.Value, rnd);
+            // 区组置换随机：每个区组独立洗牌，尾部不足一个区组时随机落组，避免固定偏向首组（单人分层桶尤甚）。
+            var allocation = XyStratify.AllocatePermutedBlocks(bucket.Value.Count, weightedGroups, rnd);
 
-            foreach (var item in shuffled.Select((value, index) => new { value, index }))
+            foreach (var (participant, group) in bucket.Value.Zip(allocation))
             {
-                // 洗牌后按下标轮流取加权槽：模运算同时满足组比例均衡与分配顺序随机。
-                var group = weightedGroups[item.index % weightedGroups.Count];
-                item.value.RctGroupId = group.Id;
+                participant.RctGroupId = group.Id;
 
                 // 写入分组分配日志，含分层变量快照
                 records.Add(new XyRandomizationRecord
                 {
                     ProjectId = input.ProjectId,
-                    ParticipantId = item.value.Id,
+                    ParticipantId = participant.Id,
                     GroupId = group.Id,
                     RandomSeed = input.RandomSeed,
                     StratifyJson = stratifyVars.Count > 0 ? bucket.Key : null
@@ -297,18 +300,6 @@ public partial class ResearchAppService
         // 审计记录种子与洗牌规模，形成随机化动作的完整证据链，支撑日后盲态复核。
         await WriteAudit("RctRandomize", input.ProjectId, $"执行RCT随机分组：Seed={input.RandomSeed}, Count={participants.Count}");
         return await BuildBalanceReport(input.ProjectId);
-    }
-
-    // Fisher-Yates 洗牌：O(n) 均匀洗牌，配合确定性随机源即可得到可复现的随机排列。
-    private static List<T> FisherYatesShuffle<T>(IEnumerable<T> source, Random random)
-    {
-        var items = source.ToList();
-        for (var i = items.Count - 1; i > 0; i--)
-        {
-            var j = random.Next(i + 1);
-            (items[i], items[j]) = (items[j], items[i]);
-        }
-        return items;
     }
 
     /// <summary>

@@ -834,6 +834,57 @@ public class XyStratifyTests
     }
 
     [Fact]
+    public void AllocatePermutedBlocks_FullBlocks_RespectRatioExactly()
+    {
+        // 比例 A:B = 1:2，9 人恰好 3 个完整区组 → 严格 3:6
+        var allocation = XyStratify.AllocatePermutedBlocks(9, new[] { "A", "B", "B" }, new Random(42));
+        Assert.Equal(9, allocation.Count);
+        Assert.Equal(3, allocation.Count(g => g == "A"));
+        Assert.Equal(6, allocation.Count(g => g == "B"));
+        // 每个区组内部也严格满足比例
+        for (var b = 0; b < 3; b++)
+            Assert.Equal(1, allocation.Skip(b * 3).Take(3).Count(g => g == "A"));
+    }
+
+    [Fact]
+    public void AllocatePermutedBlocks_SameSeed_IsReproducible()
+    {
+        var slots = new[] { 1, 2 };
+        Assert.Equal(
+            XyStratify.AllocatePermutedBlocks(25, slots, new Random(7)),
+            XyStratify.AllocatePermutedBlocks(25, slots, new Random(7)));
+    }
+
+    [Fact]
+    public void AllocatePermutedBlocks_SingletonStrata_DoNotAlwaysPickFirstGroup()
+    {
+        // 回归：旧实现按下标取模，所有单人分层桶都固定落入首组 A，造成系统性组间失衡。
+        var firstGroupHits = Enumerable.Range(0, 200)
+            .Count(seed => XyStratify.AllocatePermutedBlocks(1, new[] { "A", "B" }, new Random(seed))[0] == "A");
+        Assert.InRange(firstGroupHits, 60, 140);
+    }
+
+    [Fact]
+    public void AllocatePermutedBlocks_EdgeCases()
+    {
+        Assert.Empty(XyStratify.AllocatePermutedBlocks(0, Array.Empty<string>(), new Random(1)));
+        Assert.Throws<ArgumentException>(() => XyStratify.AllocatePermutedBlocks(1, Array.Empty<string>(), new Random(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => XyStratify.AllocatePermutedBlocks(-1, new[] { "A" }, new Random(1)));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1, 1)]
+    [InlineData(-5, -5, 1, 1)]
+    [InlineData(3, 50, 3, 50)]
+    [InlineData(2, 10_000_000, 2, XyPageInput.MaxPageSize)]
+    public void XyPageInput_ClampsPageAndPageSize(int page, int pageSize, int expectedPage, int expectedSize)
+    {
+        var input = new XyPageInput { Page = page, PageSize = pageSize };
+        Assert.Equal(expectedPage, input.Page);
+        Assert.Equal(expectedSize, input.PageSize);
+    }
+
+    [Fact]
     public void WeightedSlots_Ratios123_ReturnsCorrectSlots()
     {
         var slots = XyStratify.WeightedSlots(new[] { 1, 2, 3 });
