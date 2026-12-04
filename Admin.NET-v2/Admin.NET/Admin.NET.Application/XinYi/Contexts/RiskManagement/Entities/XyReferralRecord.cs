@@ -7,6 +7,8 @@ namespace Admin.NET.Application;
 /// 当发生高级红色级别危机，心理老师决定将学生转介给专业精神卫生医疗机构时的伦理和过程档案。
 /// </summary>
 [SugarTable("xy_referral_record", "心忆轻训转介记录表")]
+[SugarIndex("idx_xy_referral_participant", nameof(ParticipantId), OrderByType.Asc)]
+[SugarIndex("idx_xy_referral_alert", nameof(AlertId), OrderByType.Asc)]
 public class XyReferralRecord : EntityBaseTenantOrgDel
 {
     /// <summary>

@@ -10,6 +10,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：继承 EntityBaseTenantOrgDel 获得 Id、租户隔离、组织归属、软删除能力。
 /// </summary>
 [SugarTable("xy_control_content", "心忆轻训主动对照内容表")]
+[SugarIndex("idx_xy_control_proj_enabled", nameof(ProjectId), OrderByType.Asc, nameof(IsEnabled), OrderByType.Asc)]
 public class XyControlContent : EntityBaseTenantOrgDel
 {
     /// <summary>

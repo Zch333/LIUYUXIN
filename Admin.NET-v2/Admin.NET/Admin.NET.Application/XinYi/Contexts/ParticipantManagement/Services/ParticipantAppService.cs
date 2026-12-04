@@ -208,8 +208,11 @@ public class ParticipantAppService : IDynamicApiController, ITransient
             : (await _sysUserRep.AsQueryable().Where(u => userIds.Contains(u.Id)).ToListAsync())
                 .ToDictionary(u => u.Id);
 
+        var auditEvents = new List<XyAuditEvent>(participants.Count);
         foreach (var participant in participants)
         {
+            if (participant.UserId <= 0 || participant.Status == XyParticipantStatusEnum.Withdrawn)
+                throw Oops.Oh($"被试{participant.ParticipantNo}已退出或已匿名化，不能重置密码");
             if (!userMap.TryGetValue(participant.UserId, out var user))
                 throw Oops.Oh($"被试{participant.ParticipantNo}关联账号不存在");
 
@@ -217,9 +220,10 @@ public class ParticipantAppService : IDynamicApiController, ITransient
             var password = await _sysUserService.ResetPwd(new ResetPwdUserInput { Id = participant.UserId });
             outputs.Add(StudentAccountProvisioningService.ToProvisionOutput(0, user.Account, user.RealName, participant.UserId, participant, password, "PasswordReset"));
 
-            // 写入单条密码重置审计
-            await _auditWriter.WriteAsync(_userManager.UserId, "AccountResetPassword", participant.Id, participant.ProjectId, $"重置学生密码：{user.Account}/{participant.ParticipantNo}");
+            auditEvents.Add(XyAuditWriter.CreateEvent(_userManager.UserId, "AccountResetPassword", participant.Id, participant.ProjectId, $"重置学生密码：{user.Account}/{participant.ParticipantNo}"));
         }
+        if (auditEvents.Count > 0)
+            await _participantRep.Context.Insertable(auditEvents).ExecuteCommandAsync();
         return outputs;
     }
 
@@ -392,31 +396,63 @@ public class ParticipantAppService : IDynamicApiController, ITransient
     {
         var participants = await GetLifecycleParticipants(input);
 
+        // PIPL/终态保护：已退出研究或已匿名化解绑账号的被试严禁再启用/禁用，防止覆盖 Withdrawn 状态或操作 UserId=0
         foreach (var participant in participants)
         {
-            // 修改系统底层的登录状态（启用/禁用）
+            if (participant.UserId <= 0 || participant.Status == XyParticipantStatusEnum.Withdrawn)
+                throw Oops.Oh($"被试{participant.ParticipantNo}已退出研究或已匿名化，不能变更账号状态");
+        }
+
+        // 批量预查 T0 基线完成集：从 Frozen 恢复启用时，若已完成 T0 基线必须恢复到 Training，
+        // 避免误退回 PendingBaseline 导致“无法训练又无法重做 T0”的永久死锁。
+        HashSet<long> t0CompletedIds = [];
+        if (status == StatusEnum.Enable)
+        {
+            var frozenSignedIds = participants
+                .Where(u => u.Status == XyParticipantStatusEnum.Frozen
+                    && XyConsentGating.IsConsentPassed(u.ConsentStatus, u.GuardianConsentStatus, u.IsMinor))
+                .Select(u => u.Id)
+                .ToList();
+            if (frozenSignedIds.Count > 0)
+            {
+                t0CompletedIds = (await _participantRep.Context.Queryable<XyScaleResponse>().ClearFilter()
+                    .Where(u => frozenSignedIds.Contains(u.ParticipantId) && u.TimePoint == XyScaleTimePointEnum.T0 && !u.IsDelete)
+                    .Select(u => u.ParticipantId)
+                    .Distinct()
+                    .ToListAsync()).ToHashSet();
+            }
+        }
+
+        var auditEvents = new List<XyAuditEvent>(participants.Count);
+        var action = status == StatusEnum.Enable ? "AccountEnable" : "AccountDisable";
+        var verb = status == StatusEnum.Enable ? "启用" : "禁用";
+
+        foreach (var participant in participants)
+        {
             await _sysUserService.SetStatus(new UserInput { Id = participant.UserId, Status = status });
 
             if (status == StatusEnum.Disable)
             {
-                // 禁用时被试冻结
                 participant.Status = XyParticipantStatusEnum.Frozen;
             }
             else if (participant.Status == XyParticipantStatusEnum.Frozen)
             {
-                // 启用时，根据知情同意状态恢复
-                participant.Status = participant.ConsentStatus == XyConsentStatusEnum.Signed
-                    ? XyParticipantStatusEnum.PendingBaseline
-                    : XyParticipantStatusEnum.PendingConsent;
+                if (!XyConsentGating.IsConsentPassed(participant.ConsentStatus, participant.GuardianConsentStatus, participant.IsMinor))
+                    participant.Status = XyParticipantStatusEnum.PendingConsent;
+                else if (t0CompletedIds.Contains(participant.Id))
+                    participant.Status = XyParticipantStatusEnum.Training;
+                else
+                    participant.Status = XyParticipantStatusEnum.PendingBaseline;
             }
 
-            await _participantRep.AsUpdateable(participant).UpdateColumns(u => new { u.Status }).ExecuteCommandAsync();
-
-            // 写入审计日志
-            await _auditWriter.WriteAsync(_userManager.UserId, status == StatusEnum.Enable ? "AccountEnable" : "AccountDisable",
+            auditEvents.Add(XyAuditWriter.CreateEvent(_userManager.UserId, action,
                 participant.Id, participant.ProjectId,
-                $"{(status == StatusEnum.Enable ? "启用" : "禁用")}学生账号：{participant.ParticipantNo}");
+                $"{verb}学生账号：{participant.ParticipantNo}"));
         }
+
+        // 批量回写被试状态与审计事件，消除 N+1 逐行更新与写入
+        await _participantRep.AsUpdateable(participants).UpdateColumns(u => new { u.Status }).ExecuteCommandAsync();
+        await _participantRep.Context.Insertable(auditEvents).ExecuteCommandAsync();
     }
 
 

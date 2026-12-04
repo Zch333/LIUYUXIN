@@ -18,6 +18,7 @@ namespace Admin.NET.Application;
 /// XyClass.GradeId 引用 XyGrade.Id。但 GradeId 可为空，允许存在"自由班级"。
 /// </remarks>
 [SugarTable("xy_grade", "心忆轻训年级表")]
+[SugarIndex("idx_xy_grade_school", nameof(SchoolId), OrderByType.Asc)]
 public class XyGrade : EntityBaseTenantOrgDel
 {
     /// <summary>

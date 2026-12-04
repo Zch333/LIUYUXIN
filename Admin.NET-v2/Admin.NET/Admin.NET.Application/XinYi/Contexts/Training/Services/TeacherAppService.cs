@@ -88,11 +88,11 @@ public class TeacherAppService : IDynamicApiController, ITransient
         // 动态构建受权限控制保护的受试基本查询（ABAC 行级过滤）
         // 首页所有指标的第一道关卡：先构建带行级范围过滤的查询器，后续统计全部基于该授权范围，不允许任何绕行
         var participantQuery = await BuildTeacherParticipantQuery();
-        var total = await participantQuery.CountAsync();
-
-        // 提取该老师所管辖的所有被试Id集合，用于后续关系统计
-        // 一次性取出授权范围的主键集合，让 Session/预警/测评三张关联表都通过 Contains 集合过滤，避免逐学生查询
-        var participantIds = await participantQuery.Select(u => u.Id).ToListAsync();
+        // 单次扫描同时取出授权被试 Id 与风险等级，消除 total / participantIds / AttentionCount 3 次重复扫描
+        var participantRows = await participantQuery.Select(u => new { u.Id, u.RiskLevel }).ToListAsync();
+        var total = participantRows.Count;
+        var attentionCount = participantRows.Count(u => u.RiskLevel >= XyRiskLevelEnum.Orange);
+        var participantIds = participantRows.Select(u => u.Id).ToList();
         // 本周时间范围：最近 7 天（含今天）
         var weekStart = DateTime.Today.AddDays(-6);
 
@@ -128,7 +128,7 @@ public class TeacherAppService : IDynamicApiController, ITransient
             AverageCompletionRate = total == 0 ? 0 : Math.Round(active * 1m / total, 2),
             // 安全合规：重点统计橙色及红色高危机等级的受检者数量以做出必要提醒
             // 关注口径以配置表 xy_risk_rule 驱动的 RiskLevel 为准，Orange 及以上才计入关注人数，不含低风险波动
-            AttentionCount = await participantQuery.Where(u => u.RiskLevel >= XyRiskLevelEnum.Orange).CountAsync(),
+            AttentionCount = attentionCount,
             // 未活跃数 = 总数 - 活跃数，确保不为负数
             // 业务口径：本周未完成训练即视为未活跃，用 Max 钳制避免统计口径漂移产生负值
             InactiveCount = Math.Max(total - active, 0),
@@ -180,11 +180,17 @@ public class TeacherAppService : IDynamicApiController, ITransient
         // 显式保留在业务方法内：任何班级维度操作不通过该校验就无法继续，是教师端数据安全的第一道红线
         await EnsureTeacherClassAccess(id);
 
-        var count = await _participantRep.AsQueryable().Where(u => u.ClassId == id).CountAsync();
-
-        // 统计当前班级橙色及以上危机等级的受试者总数
-        // 口径与首页一致：只提示 Orange 及以上等级，黄色轻度波动不进入班级级高危统计
-        var risk = await _participantRep.AsQueryable().Where(u => u.ClassId == id && u.RiskLevel >= XyRiskLevelEnum.Orange).CountAsync();
+        // 单次条件聚合同时统计班级总人数与高危关注人数（2 次扫描 → 1 次）
+        var agg = await _participantRep.AsQueryable()
+            .Where(u => u.ClassId == id)
+            .Select(u => new
+            {
+                Total = SqlFunc.AggregateCount(u.Id),
+                Risk = SqlFunc.AggregateSum(u.RiskLevel >= XyRiskLevelEnum.Orange ? 1 : 0)
+            })
+            .FirstAsync();
+        var count = agg?.Total ?? 0;
+        var risk = agg?.Risk ?? 0;
 
         return new
         {
@@ -214,25 +220,15 @@ public class TeacherAppService : IDynamicApiController, ITransient
 
         var pIds = participants.Select(p => p.Id).ToList();
 
-        // 批量拉取受试者已经完成的 Finished 状态的训练次数，防止在循环中执行 SQL 造成 N+1 查询
-        // 只统计 Finished 状态的训练会话：未完成/中断的 Session 不计入训练成果，保证科研统计口径一致
-        var sessionCounts = pIds.Count == 0 ? new Dictionary<long, int>() :
-            (await _sessionRep.AsQueryable()
+        // 单次分组聚合同时获取每位学生的已完成训练次数与最近训练时间（2 次扫描 → 1 次）
+        var sessionStats = pIds.Count == 0
+            ? new Dictionary<long, (int Count, DateTime LastDate)>()
+            : (await _sessionRep.AsQueryable()
                 .Where(u => pIds.Contains(u.ParticipantId) && u.Status == XySessionStatusEnum.Finished)
                 .GroupBy(u => u.ParticipantId)
-                .Select(u => new { u.ParticipantId, Count = SqlFunc.AggregateCount(u.Id) })
+                .Select(u => new { u.ParticipantId, Count = SqlFunc.AggregateCount(u.Id), LastDate = SqlFunc.AggregateMax(u.StartTime) })
                 .ToListAsync())
-            .ToDictionary(u => u.ParticipantId, u => u.Count);
-
-        // 批量提取最新的 Finished 状态训练时间，用于反映被试当前的系统粘性与服从度
-        // 与训练次数口径一致：只取已完成会话的最近时间，中断记录不参与粘性判定
-        var lastDates = pIds.Count == 0 ? new Dictionary<long, DateTime>() :
-            (await _sessionRep.AsQueryable()
-                .Where(u => pIds.Contains(u.ParticipantId) && u.Status == XySessionStatusEnum.Finished)
-                .GroupBy(u => u.ParticipantId)
-                .Select(u => new { u.ParticipantId, LastDate = SqlFunc.AggregateMax(u.StartTime) })
-                .ToListAsync())
-            .ToDictionary(u => u.ParticipantId, u => u.LastDate);
+            .ToDictionary(u => u.ParticipantId, u => (u.Count, u.LastDate));
 
         // 批量提取待处理预警Id：每个学生取触发时间最新的一条 Pending 预警，供名单跳转处理闭环使用
         var pendingAlerts = pIds.Count == 0 ? new Dictionary<long, long>() :
@@ -254,8 +250,8 @@ public class TeacherAppService : IDynamicApiController, ITransient
             // 依据预警级别智能提示老师采取合适力度的干预举措（微干预）
             // 分级文案边界：Orange 及以上才提示"必要时转介"，Yellow 只提示日常关注，避免轻风险被过度干预
             SuggestedAction = p.RiskLevel >= XyRiskLevelEnum.Orange ? "建议及时关怀访谈，必要时启动转介流程" : "建议持续关注，保持日常关怀",
-            FinishedSessionCount = sessionCounts.TryGetValue(p.Id, out var cnt) ? cnt : 0,
-            LastTrainingDate = lastDates.TryGetValue(p.Id, out var dt) ? dt : null
+            FinishedSessionCount = sessionStats.TryGetValue(p.Id, out var stat) ? stat.Count : 0,
+            LastTrainingDate = sessionStats.TryGetValue(p.Id, out var statDt) ? statDt.LastDate : null
         }).ToList();
     }
 

@@ -12,7 +12,8 @@ namespace Admin.NET.Application;
 /// </summary>
 public partial class ResearchAppService
 {
-    private static readonly ConcurrentDictionary<long, SemaphoreSlim> RctProjectLocks = new();
+    // 固定 64 槽项目级分段锁池（供 RCT 随机化/锁定与数据锁库共用），消除静态字典无限增长
+    private static readonly SemaphoreSlim[] ProjectLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
 
     /// <summary>
@@ -212,7 +213,7 @@ public partial class ResearchAppService
     // 分层随机化的核心写路径：区组内独立洗牌、种子确定性、比例加权槽，全程在事务内完成。
     public async Task<XyRctBalanceReportOutput> Randomize(XyRctRandomizeInput input)
     {
-        var gate = RctProjectLocks.GetOrAdd(input.ProjectId, _ => new SemaphoreSlim(1, 1));
+        var gate = ProjectLocks[HashCode.Combine(input.ProjectId) & 0x3F];
         await gate.WaitAsync();
         try
         {
@@ -250,9 +251,14 @@ public partial class ResearchAppService
         if (groups.Any(u => u.IsLocked)) throw Oops.Oh("RCT分组已锁定，不能重新随机");
         if (groups.Any(u => u.Ratio <= 0)) throw Oops.Oh("RCT组别比例必须大于0");
 
-        // 筛选出所有在册、且仍没有分配 RCT 分组的被试学生进行洗牌
+        // 筛选出所有在册活跃、且仍没有分配 RCT 分组的被试进行洗牌（排除已退出/匿名化/失访/冻结/结项被试，防止 PIPL 匿名化后被误重分或触发唯一索引冲突）
         var participants = await _participantRep.AsQueryable()
-            .Where(u => u.ProjectId == input.ProjectId && u.RctGroupId == null)
+            .Where(u => u.ProjectId == input.ProjectId
+                && u.RctGroupId == null
+                && u.Status != XyParticipantStatusEnum.Withdrawn
+                && u.Status != XyParticipantStatusEnum.Lost
+                && u.Status != XyParticipantStatusEnum.Frozen
+                && u.Status != XyParticipantStatusEnum.Completed)
             .OrderBy(u => new { u.CreateTime, u.Id })
             .ToListAsync();
 
@@ -313,7 +319,7 @@ public partial class ResearchAppService
     // 分组锁定是盲态保护的终点动作：锁定后组配置与再随机被永久禁绝，契合 GCP 规范。
     public async Task LockRct(XyIdInput input)
     {
-        var gate = RctProjectLocks.GetOrAdd(input.Id, _ => new SemaphoreSlim(1, 1));
+        var gate = ProjectLocks[HashCode.Combine(input.Id) & 0x3F];
         await gate.WaitAsync();
         try
         {
@@ -350,8 +356,8 @@ public partial class ResearchAppService
     private async Task<XyRctBalanceReportOutput> BuildBalanceReport(long projectId)
     {
         var total = await _participantRep.AsQueryable().Where(u => u.ProjectId == projectId).CountAsync();
-        var assigned = await _participantRep.AsQueryable().Where(u => u.ProjectId == projectId && u.RctGroupId != null).CountAsync();
         var groups = await RctGroupList(projectId);
+        var assigned = groups.Sum(u => u.AssignedCount);
 
         // 抓取上一轮开展随机化分组的历史记录元数据
         var lastRandom = await _randomRep.AsQueryable()

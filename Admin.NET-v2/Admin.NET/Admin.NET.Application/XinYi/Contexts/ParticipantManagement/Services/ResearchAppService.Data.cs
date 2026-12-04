@@ -175,74 +175,74 @@ public partial class ResearchAppService
     {
         await EnsureResearchProjectAccess(projectId);
 
-        // 批量查询各种统计指标
-        var participantIds = await _participantRep.AsQueryable()
+        // 性能优化：将原本 15 次串行扫描 + 全量 Id 列表 IN(...)（超 999 条在 SQLite 下会炸参数上限）
+        // 合并为 4 次表级聚合/联表查询，O(1) 内存、零 IN 爆炸。
+
+        // 1. 被试维度单次条件聚合（5 次扫描 → 1 次）
+        var pAgg = await _participantRep.AsQueryable()
             .Where(u => u.ProjectId == projectId)
-            .Select(u => u.Id)
-            .ToListAsync();
-        var participantCount = participantIds.Count;
+            .Select(u => new
+            {
+                Total = SqlFunc.AggregateCount(u.Id),
+                ConsentCompleted = SqlFunc.AggregateSum(
+                    u.ConsentStatus == XyConsentStatusEnum.Signed || u.ConsentStatus == XyConsentStatusEnum.OfflineGuardianConfirmed ? 1 : 0),
+                GuardianRequired = SqlFunc.AggregateSum(u.IsMinor ? 1 : 0),
+                GuardianCompleted = SqlFunc.AggregateSum(
+                    u.IsMinor && (u.GuardianConsentStatus == XyConsentStatusEnum.Signed || u.GuardianConsentStatus == XyConsentStatusEnum.OfflineGuardianConfirmed) ? 1 : 0),
+                RctAssigned = SqlFunc.AggregateSum(u.RctGroupId != null ? 1 : 0)
+            })
+            .FirstAsync();
+        var participantCount = pAgg?.Total ?? 0;
+        var consentCompleted = pAgg?.ConsentCompleted ?? 0;
+        var guardianRequired = pAgg?.GuardianRequired ?? 0;
+        var guardianCompleted = pAgg?.GuardianCompleted ?? 0;
+        var rctAssigned = pAgg?.RctAssigned ?? 0;
 
-        // 知情同意完成情况
-        var consentCompleted = await _participantRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && (u.ConsentStatus == XyConsentStatusEnum.Signed || u.ConsentStatus == XyConsentStatusEnum.OfflineGuardianConfirmed))
-            .CountAsync();
-        var guardianRequired = await _participantRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && u.IsMinor)
-            .CountAsync();
-        var guardianCompleted = await _participantRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && u.IsMinor && (u.GuardianConsentStatus == XyConsentStatusEnum.Signed || u.GuardianConsentStatus == XyConsentStatusEnum.OfflineGuardianConfirmed))
-            .CountAsync();
-        
-        // RCT 分组情况
-        var rctAssigned = await _participantRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && u.RctGroupId != null)
-            .CountAsync();
-
-        // 训练完成情况
-        var finishedSessionCount = await _sessionRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && u.Status == XySessionStatusEnum.Finished)
-            .CountAsync();
-        var uploadedSessionCount = await _sessionRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && (u.Status == XySessionStatusEnum.Uploaded || u.Status == XySessionStatusEnum.Finished))
-            .CountAsync();
-        var trainingFinishedParticipants = await _sessionRep.AsQueryable()
-            .Where(u => u.ProjectId == projectId && u.Status == XySessionStatusEnum.Finished)
-            .Select(u => u.ParticipantId)
-            .Distinct()
-            .CountAsync();
-
-        // Trial 数据量
-        var sessionIds = await _sessionRep.AsQueryable()
+        // 2. 训练会话维度聚合（3 次扫描 → 2 次轻量聚合，不拉取全量 SessionId）
+        var sAgg = await _sessionRep.AsQueryable()
             .Where(u => u.ProjectId == projectId)
-            .Select(u => u.Id)
-            .ToListAsync();
-        var trialCount = sessionIds.Count == 0 ? 0 : await _trialRep.AsQueryable().Where(u => sessionIds.Contains(u.SessionId)).CountAsync();
-        var validTrialCount = sessionIds.Count == 0 ? 0 : await _trialRep.AsQueryable().Where(u => sessionIds.Contains(u.SessionId) && u.IsValidTrial).CountAsync();
+            .Select(u => new
+            {
+                FinishedCount = SqlFunc.AggregateSum(u.Status == XySessionStatusEnum.Finished ? 1 : 0),
+                UploadedCount = SqlFunc.AggregateSum(
+                    u.Status == XySessionStatusEnum.Uploaded || u.Status == XySessionStatusEnum.Finished ? 1 : 0)
+            })
+            .FirstAsync();
+        var finishedSessionCount = sAgg?.FinishedCount ?? 0;
+        var uploadedSessionCount = sAgg?.UploadedCount ?? 0;
+        var trainingFinishedParticipants = finishedSessionCount == 0
+            ? 0
+            : await _sessionRep.AsQueryable()
+                .Where(u => u.ProjectId == projectId && u.Status == XySessionStatusEnum.Finished)
+                .Select(u => u.ParticipantId)
+                .Distinct()
+                .CountAsync();
 
-        // 各时点测评完成情况
-        var scaleResponseCount = participantIds.Count == 0 ? 0 : await _scaleResponseRep.AsQueryable()
-            .Where(u => participantIds.Contains(u.ParticipantId))
-            .CountAsync();
-        var t0Completed = participantIds.Count == 0 ? 0 : await _scaleResponseRep.AsQueryable()
-            .Where(u => participantIds.Contains(u.ParticipantId) && u.TimePoint == XyScaleTimePointEnum.T0)
-            .Select(u => u.ParticipantId)
-            .Distinct()
-            .CountAsync();
-        var t1Completed = participantIds.Count == 0 ? 0 : await _scaleResponseRep.AsQueryable()
-            .Where(u => participantIds.Contains(u.ParticipantId) && u.TimePoint == XyScaleTimePointEnum.T1)
-            .Select(u => u.ParticipantId)
-            .Distinct()
-            .CountAsync();
-        var t2Completed = participantIds.Count == 0 ? 0 : await _scaleResponseRep.AsQueryable()
-            .Where(u => participantIds.Contains(u.ParticipantId) && u.TimePoint == XyScaleTimePointEnum.T2)
-            .Select(u => u.ParticipantId)
-            .Distinct()
-            .CountAsync();
-        var t3Completed = participantIds.Count == 0 ? 0 : await _scaleResponseRep.AsQueryable()
-            .Where(u => participantIds.Contains(u.ParticipantId) && u.TimePoint == XyScaleTimePointEnum.T3)
-            .Select(u => u.ParticipantId)
-            .Distinct()
-            .CountAsync();
+        // 3. Trial 维度联表条件聚合（2 次 IN 扫描 → 1 次 INNER JOIN 聚合）
+        var tAgg = await _trialRep.AsQueryable()
+            .InnerJoin<XyTrainingSession>((t, s) => t.SessionId == s.Id && s.ProjectId == projectId)
+            .Select((t, s) => new
+            {
+                Total = SqlFunc.AggregateCount(t.Id),
+                Valid = SqlFunc.AggregateSum(t.IsValidTrial ? 1 : 0)
+            })
+            .FirstAsync();
+        var trialCount = tAgg?.Total ?? 0;
+        var validTrialCount = tAgg?.Valid ?? 0;
+
+        // 4. 量表维度联表按 (TimePoint, ParticipantId) 分组（5 次 IN 扫描 → 1 次 INNER JOIN 分组）
+        var scaleRows = participantCount == 0
+            ? new()
+            : await _scaleResponseRep.AsQueryable()
+                .InnerJoin<XyParticipant>((r, p) => r.ParticipantId == p.Id && p.ProjectId == projectId)
+                .GroupBy((r, p) => new { r.TimePoint, r.ParticipantId })
+                .Select((r, p) => new { r.TimePoint, r.ParticipantId, Count = SqlFunc.AggregateCount(r.Id) })
+                .ToListAsync();
+        var scaleResponseCount = scaleRows.Sum(u => u.Count);
+        var t0Completed = scaleRows.Count(u => u.TimePoint == XyScaleTimePointEnum.T0);
+        var t1Completed = scaleRows.Count(u => u.TimePoint == XyScaleTimePointEnum.T1);
+        var t2Completed = scaleRows.Count(u => u.TimePoint == XyScaleTimePointEnum.T2);
+        var t3Completed = scaleRows.Count(u => u.TimePoint == XyScaleTimePointEnum.T3);
 
         // 组装输出
         var output = new XyResearchDataIntegrityOutput
@@ -712,6 +712,20 @@ public partial class ResearchAppService
     [XyAuthorize(XyRole.ResearchManager)]
     public async Task<object> DataLock(XyDataLockInput input)
     {
+        var gate = ProjectLocks[HashCode.Combine(input.ProjectId) & 0x3F];
+        await gate.WaitAsync();
+        try
+        {
+            return await DataLockCore(input);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<object> DataLockCore(XyDataLockInput input)
+    {
         await EnsureResearchProjectAccess(input.ProjectId);
 
         // 防止重复锁库
@@ -726,7 +740,7 @@ public partial class ResearchAppService
             throw Oops.Oh($"数据完整率检查未通过，不能锁库：{string.Join("；", integrity.Issues)}");
 
         var sessionCount = await _sessionRep.AsQueryable().Where(u => u.ProjectId == input.ProjectId).CountAsync();
-        var participantCount = await _participantRep.AsQueryable().Where(u => u.ProjectId == input.ProjectId).CountAsync();
+        var participantCount = integrity.ParticipantCount;
 
         // 生成防篡改的数据一致性指纹（SHA256）
         // 锁库时间不进入 Hash，确保同一数据快照可复验

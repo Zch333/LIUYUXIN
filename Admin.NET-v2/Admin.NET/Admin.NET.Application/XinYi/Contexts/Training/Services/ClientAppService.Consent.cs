@@ -1,3 +1,4 @@
+using Furion.DatabaseAccessor;
 using System.ComponentModel;
 
 namespace Admin.NET.Application;
@@ -16,5 +17,6 @@ public partial class ClientAppService
     /// 签署后状态将流转至待基线状态。
     /// </summary>
     [HttpPost("consent/sign"), DisplayName("心忆轻训签署知情同意")]
+    [UnitOfWork]
     public Task SignConsent(XyConsentSignInput input) => _consentService.SignConsent(input);
 }

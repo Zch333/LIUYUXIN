@@ -12,6 +12,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：[SugarTable] 定义 ORM 表和注释，[Required] 约束 DDL 非空。
 /// </summary>
 [SugarTable("xy_scale", "心忆轻训量表定义表")]
+[SugarIndex("idx_xy_scale_code", nameof(Code), OrderByType.Asc)]
 public class XyScale : EntityBaseTenantOrgDel
 {
     /// <summary>

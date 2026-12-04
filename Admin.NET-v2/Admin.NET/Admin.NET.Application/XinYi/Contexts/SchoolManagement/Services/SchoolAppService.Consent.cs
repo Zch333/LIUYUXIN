@@ -233,6 +233,7 @@ public partial class SchoolAppService
     /// 不再需要家长另行授权。因此 GuardianPending 状态自动跳转为确认。
     /// </remarks>
     [HttpPost("guardian-consent"), DisplayName("心忆轻训保存家长授权")]
+    [UnitOfWork]
     public async Task<long> SaveGuardianConsent(XyGuardianConsentInput input)
     {
         // 基本校验

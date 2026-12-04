@@ -1731,6 +1731,33 @@ public class XyFullLifecycleSimulationTests
             var addAfterLockBody = await addAfterLockResp.Content.ReadAsStringAsync(ct);
             Assert.True(IsErrorEnvelopeOrNon2xx(addAfterLockResp, addAfterLockBody) && addAfterLockBody.Contains("RCT分组已锁定"),
                 $"SaveRctGroup allowed adding a group after RCT lock: {Truncate(addAfterLockBody)}");
+
+            // 4g. 已完成基线测评（Training 状态）的学生被禁用后再启用，应恢复为 Training 而非回退到 PendingBaseline 死锁
+            var sysAdminClient = AuthClient(await LoginAsync(anon, "xinyi_system_admin", DefaultPassword, ct));
+            var readyStuClient = AuthClient(await LoginAsync(anon, "xinyi_student_ready", DefaultPassword, ct));
+            var readyMeBefore = await GetResultAsync(readyStuClient, "/api/xinyi/client/me", ct);
+            var readyPid = ReadInt64(readyMeBefore.GetProperty("participant").GetProperty("id"));
+            Assert.Equal((int)XyParticipantStatusEnum.Training, readyMeBefore.GetProperty("participant").GetProperty("status").GetInt32());
+
+            await PostResultAsync(sysAdminClient, "/api/xinyi/admin/account/disable", new { participantIds = new[] { readyPid } }, ct);
+            await PostResultAsync(sysAdminClient, "/api/xinyi/admin/account/enable", new { participantIds = new[] { readyPid } }, ct);
+
+            var readyStuAfter = AuthClient(await LoginAsync(anon, "xinyi_student_ready", DefaultPassword, ct));
+            var readyMeAfter = await GetResultAsync(readyStuAfter, "/api/xinyi/client/me", ct);
+            Assert.Equal((int)XyParticipantStatusEnum.Training, readyMeAfter.GetProperty("participant").GetProperty("status").GetInt32());
+
+            // 4h. 已退出（Withdrawn）的被试禁止被管理员禁用/启用/重置密码
+            var withdrawnPage = await PostResultAsync(ownerClient, "/api/xinyi/research/participant/page",
+                new { page = 1, pageSize = 20, projectId = PilotProjectId, status = (int)XyParticipantStatusEnum.Withdrawn }, ct);
+            var withdrawnItems = withdrawnPage.GetProperty("items");
+            Assert.True(withdrawnItems.GetArrayLength() > 0, "Expected at least one withdrawn participant from earlier steps");
+            var withdrawnPid = ReadInt64(withdrawnItems[0].GetProperty("id"));
+
+            using var enableWithdrawnResp = await sysAdminClient.PostAsJsonAsync("/api/xinyi/admin/account/enable",
+                new { participantIds = new[] { withdrawnPid } }, ct);
+            var enableWithdrawnBody = await enableWithdrawnResp.Content.ReadAsStringAsync(ct);
+            Assert.True(IsErrorEnvelopeOrNon2xx(enableWithdrawnResp, enableWithdrawnBody),
+                $"Enable allowed on Withdrawn participant {withdrawnPid}: {Truncate(enableWithdrawnBody)}");
         });
 
         Assert.True(failures.Count == 0, "Deep simulation failures:\n" + string.Join("\n", failures));

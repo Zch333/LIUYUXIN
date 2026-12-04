@@ -142,19 +142,26 @@ public sealed class ClientAccountService : ITransient
         // 学生端个人视图：仅限当前登录学生本人数据，防止跨被试数据泄露
         var participant = await _gate.RequireStudentAccess();
 
-        // 汇总其历史获取的总积分
-        var points = await _pointLedgerRep.AsQueryable().Where(u => u.ParticipantId == participant.Id).SumAsync(u => u.Points);
-        // 星尘结算不变量：衰减仅发生在「恢复训练」结算，当日已发放的奖励不再重复衰减
-        var decayedPoints = await _pointLedgerRep.AsQueryable()
-            .Where(u => u.ParticipantId == participant.Id && u.SourceType == XyStardustPolicy.StardustDecaySourceType)
-            .SumAsync(u => u.Points);
-
-        // 统计已最终完成的训练次数
-        var sessions = await _sessionRep.AsQueryable().Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished).CountAsync();
-        var finishedTimes = await _sessionRep.AsQueryable()
-            .Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished && u.EndTime != null)
+        // 单次分组聚合星尘总分与衰减分，同时并行读取已完成会话时间（4次串行→2次并行，且统一 ClearFilter）
+        var ledgerTask = _pointLedgerRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
+            .GroupBy(u => u.SourceType)
+            .Select(u => new { u.SourceType, Points = SqlFunc.AggregateSum(u.Points) })
+            .ToListAsync();
+        var sessionsTask = _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished)
             .Select(u => u.EndTime)
             .ToListAsync();
+        await Task.WhenAll(ledgerTask, sessionsTask);
+
+        var ledgerGroups = await ledgerTask;
+        var points = ledgerGroups.Sum(u => u.Points);
+        var decayedPoints = ledgerGroups
+            .Where(u => u.SourceType == XyStardustPolicy.StardustDecaySourceType)
+            .Sum(u => u.Points);
+
+        var finishedTimes = await sessionsTask;
+        var sessions = finishedTimes.Count;
         var finishedDates = finishedTimes
             .Where(u => u.HasValue)
             .Select(u => DateOnly.FromDateTime(u.Value))
@@ -190,26 +197,37 @@ public sealed class ClientAccountService : ITransient
     {
         var participant = await _gate.RequireStudentAccess();
 
-        // 报告口径：仅统计已最终完成（Finished）的 Session，进行中的训练不计入
-        var sessionQuery = _sessionRep.AsQueryable().ClearFilter()
-            .Where(u => u.ParticipantId == participant.Id && u.Status == XySessionStatusEnum.Finished);
-        var totalSessions = await sessionQuery.CountAsync();
+        // 报告口径：仅统计已最终完成（Finished）的 Session；独立构造聚合查询避免 SqlSugar Queryable 状态污染，并将 7 次串行读合并为 3 路并行
         var weekStart = DateTime.Today.AddDays(-6);
-        var weeklySessions = await sessionQuery.Where(u => u.StartTime >= weekStart).CountAsync();
-        var lastSession = totalSessions == 0
-            ? null
-            : await sessionQuery.OrderByDescending(u => u.StartTime).FirstAsync();
-        var lastTrainingTime = lastSession == null ? (DateTime?)null : lastSession.EndTime ?? lastSession.StartTime;
-        var totalTrials = totalSessions == 0 ? 0 : await sessionQuery.SumAsync(u => u.TotalTrialsCount);
-        var correctTrials = totalSessions == 0 ? 0 : await sessionQuery.SumAsync(u => u.CorrectTrialsCount);
-        var averageReactionTime = totalSessions == 0 ? 0 : await sessionQuery.AvgAsync(u => u.AverageReactionTime);
-
-        // 寻找最新的报告记录（Take 避免无报告时 FirstAsync 抛异常）
-        var latestRows = await _reportRep.AsQueryable().ClearFilter()
-            .Where(u => u.ParticipantId == participant.Id)
+        var statsTask = _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished)
+            .Select(u => new
+            {
+                TotalSessions = SqlFunc.AggregateCount(u.Id),
+                TotalTrials = SqlFunc.AggregateSum(u.TotalTrialsCount),
+                CorrectTrials = SqlFunc.AggregateSum(u.CorrectTrialsCount),
+                AvgRt = SqlFunc.AggregateAvg(u.AverageReactionTime),
+                LastTime = SqlFunc.AggregateMax(u.EndTime ?? u.StartTime)
+            })
+            .FirstAsync();
+        var weeklyTask = _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished && u.StartTime >= weekStart)
+            .CountAsync();
+        var latestRowsTask = _reportRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
             .OrderByDescending(u => u.CreateTime)
             .Take(1)
             .ToListAsync();
+        await Task.WhenAll(statsTask, weeklyTask, latestRowsTask);
+
+        var stats = await statsTask;
+        var totalSessions = stats?.TotalSessions ?? 0;
+        var weeklySessions = await weeklyTask;
+        var lastTrainingTime = totalSessions == 0 ? (DateTime?)null : stats?.LastTime;
+        var totalTrials = totalSessions == 0 ? 0 : (stats?.TotalTrials ?? 0);
+        var correctTrials = totalSessions == 0 ? 0 : (stats?.CorrectTrials ?? 0);
+        var averageReactionTime = totalSessions == 0 ? 0m : (stats?.AvgRt ?? 0m);
+        var latestRows = await latestRowsTask;
         var latest = latestRows.Count > 0 ? latestRows[0] : null;
         var averageAccuracy = totalTrials == 0 ? 0d : (double)correctTrials / totalTrials;
         // 完成率按「本周 / 近 7 天」粗估：有周会话则用周会话占比上限 1.0，否则用总体准确率作温和建议输入
@@ -343,7 +361,7 @@ public sealed class ClientAccountService : ITransient
         input ??= new XyPageInput();
         var userId = _userManager.UserId;
         // 消息隔离：只读当前登录用户自己的消息，不存在跨用户访问面
-        var page = await _notificationRep.AsQueryable()
+        var page = await _notificationRep.AsQueryable().ClearFilter()
             .Where(u => u.UserId == userId && u.IsDelete == false)
             // 收件箱口径：未读优先、时间倒序分页
             .OrderBy(u => u.IsRead, OrderByType.Asc)
@@ -358,7 +376,7 @@ public sealed class ClientAccountService : ITransient
             })
             .ToPagedListAsync(input.Page, input.PageSize);
         // 独立构建未读计数查询，避免复用已被 ToPagedListAsync 变更内部状态的 Queryable
-        var unreadCount = await _notificationRep.AsQueryable()
+        var unreadCount = await _notificationRep.AsQueryable().ClearFilter()
             .Where(u => u.UserId == userId && u.IsDelete == false && !u.IsRead)
             .CountAsync();
         return new XyNotificationPageOutput
@@ -374,7 +392,7 @@ public sealed class ClientAccountService : ITransient
     /// </summary>
     public async Task ReadNotification(XyIdInput input)
     {
-        var notification = await _notificationRep.GetByIdAsync(input.Id)
+        var notification = await _notificationRep.AsQueryable().ClearFilter().Where(u => u.Id == input.Id && !u.IsDelete).FirstAsync()
             ?? throw Oops.Oh("消息不存在");
         // 归属校验：仅本人消息可标已读，防水平越权
         if (notification.UserId != _userManager.UserId)

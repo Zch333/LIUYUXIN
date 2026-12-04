@@ -6,6 +6,7 @@ namespace Admin.NET.Application;
 /// 被试训练与心理测评阶段总结报告实体（映射表 xy_report）。
 /// </summary>
 [SugarTable("xy_report", "心忆轻训报告表")]
+[SugarIndex("idx_xy_report_part_type", nameof(ParticipantId), OrderByType.Asc, nameof(ReportType), OrderByType.Asc)]
 public class XyReport : EntityBaseTenantOrgDel
 {
     public long ParticipantId { get; set; }

@@ -493,26 +493,29 @@ public sealed class ClientSessionService : ITransient
                 u.CreateTime < nextDay)
             .SumAsync(u => u.Points);
 
-        // 获取历史完成训练的日期列表（用于计算漏训天数 → 衰减积分）
-        var finishedTimes = await _sessionRep.AsQueryable()
+        // 仅需最近一次历史完成时间即可精确计算漏训天数（O(1) 单行替代全历史拉取）
+        var lastFinishedTime = await _sessionRep.AsQueryable().ClearFilter()
             .Where(u =>
                 u.ParticipantId == participant.Id &&
                 u.Id != session.Id &&
+                !u.IsDelete &&
                 u.Status == XySessionStatusEnum.Finished &&
                 u.EndTime != null &&
                 u.EndTime.Value < dayStart)
+            .OrderByDescending(u => u.EndTime)
             .Select(u => u.EndTime)
+            .Take(1)
             .ToListAsync();
-        var previousFinishedDates = finishedTimes
-            .Where(u => u.HasValue)
-            .Select(u => DateOnly.FromDateTime(u.Value))
-            .Distinct()
-            .ToList();
+        var previousFinishedDates = lastFinishedTime.Count > 0 && lastFinishedTime[0].HasValue
+            ? new List<DateOnly> { DateOnly.FromDateTime(lastFinishedTime[0].Value) }
+            : new List<DateOnly>();
 
-        // 从配置表 xy_point_rule 读取规则（配置表驱动，非硬编码）
-        var rules = await _pointRuleRep.AsQueryable()
-            .Where(u => u.Code == XyStardustPolicy.DailyTrainingRuleCode || u.Code == XyStardustPolicy.StardustDecayRuleCode)
-            .ToListAsync();
+        // 积分规则走 30s L1 缓存，消除每次完成训练的重复配置表查询
+        var rules = await XyMetadataCache.GetOrAddAsync(
+            "xy:meta:point_rules:stardust",
+            () => _pointRuleRep.AsQueryable().ClearFilter()
+                .Where(u => !u.IsDelete && (u.Code == XyStardustPolicy.DailyTrainingRuleCode || u.Code == XyStardustPolicy.StardustDecayRuleCode))
+                .ToListAsync());
         var dailyRule = rules.FirstOrDefault(u => u.Code == XyStardustPolicy.DailyTrainingRuleCode);
         var decayRule = rules.FirstOrDefault(u => u.Code == XyStardustPolicy.StardustDecayRuleCode);
         // 规则缺失时使用默认值（XyStardustPolicy 纯函数中的常量）

@@ -217,49 +217,42 @@ public static class XyResearchAccessPolicy
 /// </summary>
 public class XyAccessGuard : ITransient
 {
-    /// <summary>
-    /// 学生角色种子默认 Id（历史 fallback，禁止新代码使用）。
-    /// 正式路径必须按 <see cref="XyResearchAccessPolicy.StudentRoleCode"/> 动态查库解析
-    /// （见 <c>StudentAccountProvisioningService.ResolveStudentRoleId</c>）。
-    /// </summary>
-    [Obsolete("禁止硬编码角色 Id。请按 xinyi_student Code 查库解析角色 Id。", error: false)]
-    public const long StudentRoleId = 1320101000101;
+    private const string RoleCacheItemKey = "xy:req:user_role_codes";
 
     private readonly UserManager _userManager;
     private readonly SqlSugarRepository<SysUserRole> _userRoleRep;
+    private readonly Microsoft.AspNetCore.Http.IHttpContextAccessor? _httpContextAccessor;
+    private HashSet<string>? _localRoleCodes;
 
     /// <summary>当前登录用户 Id</summary>
     public long UserId => _userManager.UserId;
 
-    public XyAccessGuard(UserManager userManager, SqlSugarRepository<SysUserRole> userRoleRep)
+    public XyAccessGuard(
+        UserManager userManager,
+        SqlSugarRepository<SysUserRole> userRoleRep,
+        Microsoft.AspNetCore.Http.IHttpContextAccessor? httpContextAccessor = null)
     {
         _userManager = userManager;
         _userRoleRep = userRoleRep;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     /// <summary>
-    /// 检查是否具有任一指定角色的异步方法。
-    /// 使用 InnerJoin 关联 SysUserRole 和 SysRole 两表，按当前用户 Id 和角色编码列表查询。
-    /// 
-    /// 📘 LINQ 语法：InnerJoin 是 SqlSugar 的联表查询扩展方法，
-    /// 接受一个 Lambda 表达式表达式指定关联条件。
-    /// AnyAsync() 返回 bool 值，表示是否存在符合条件的数据行。
+    /// 检查是否具有任一指定角色。
+    /// 同一 HTTP 请求内仅查库一次加载用户角色集合（缓存于 HttpContext.Items），
+    /// 消除 [XyAuthorize] 与业务方法内部二次/三次重复 JOIN SysUserRole/SysRole 的 DB 开销，且零跨请求陈旧风险。
     /// </summary>
     public async Task<bool> HasAnyRole(IReadOnlyCollection<string> roleCodes)
     {
-        // 超级管理员拥有所有权限
         if (_userManager.SuperAdmin) return true;
-        // 物化为数组：SqlSugar 对本地集合 Contains 的 SQL IN 翻译以数组/列表最稳定
-        var codes = roleCodes as string[] ?? [.. roleCodes];
-        return await _userRoleRep.AsQueryable()
-            .InnerJoin<SysRole>((userRole, role) => userRole.RoleId == role.Id)
-            .Where((userRole, role) => userRole.UserId == _userManager.UserId && codes.Contains(role.Code))
-            .AnyAsync();
+        if (roleCodes == null || roleCodes.Count == 0) return false;
+
+        var userRoleCodes = await GetCurrentUserRoleCodesAsync();
+        return XyResearchAccessPolicy.HasAnyAllowedRole(userRoleCodes, roleCodes, isSuperAdmin: false);
     }
 
     /// <summary>
     /// 确保当前用户具有任一指定角色，否则抛出 403 异常。
-    /// Furion 的 Oops.Oh() 是友好异常工厂，框架自动将异常转为标准 HTTP 403 响应。
     /// </summary>
     public async Task EnsureAnyRole(IReadOnlyCollection<string> roleCodes)
     {
@@ -267,29 +260,27 @@ public class XyAccessGuard : ITransient
             throw Oops.Oh("无心忆轻训接口访问权限");
     }
 
-    // ================================================================
-    // 以下方法标记为 [Obsolete]，提示新代码应优先使用 [XyAuthorize] AOP 特性
-    // [Obsolete] 特性在编译时产生警告（warning），不阻止编译
-    // ================================================================
+    private async Task<HashSet<string>> GetCurrentUserRoleCodesAsync()
+    {
+        if (_localRoleCodes != null) return _localRoleCodes;
 
-    [Obsolete("请改用 [XyAuthorize(XyRole.Admin)]。", error: false)]
-    public Task RequireAdminAccess() => EnsureAnyRole(XyResearchAccessPolicy.AdminRoleCodes);
+        var httpItems = _httpContextAccessor?.HttpContext?.Items;
+        var cacheKey = $"{RoleCacheItemKey}:{_userManager.UserId}";
+        if (httpItems != null && httpItems.TryGetValue(cacheKey, out var cached) && cached is HashSet<string> cachedSet)
+        {
+            _localRoleCodes = cachedSet;
+            return cachedSet;
+        }
 
-    [Obsolete("请改用 [XyAuthorize(XyRole.Student)]。", error: false)]
-    public Task RequireStudentAccess() => EnsureAnyRole([XyResearchAccessPolicy.StudentRoleCode]);
+        var codes = await _userRoleRep.AsQueryable()
+            .InnerJoin<SysRole>((userRole, role) => userRole.RoleId == role.Id)
+            .Where((userRole, role) => userRole.UserId == _userManager.UserId)
+            .Select((userRole, role) => role.Code)
+            .ToListAsync();
 
-    [Obsolete("请改用 [XyAuthorize(XyRole.Teacher)]。", error: false)]
-    public Task RequireTeacherAccess() => EnsureAnyRole(XyResearchAccessPolicy.TeacherRoleCodes);
-
-    [Obsolete("请改用 [XyAuthorize(XyRole.Research)]。", error: false)]
-    public Task RequireResearchAccess() => EnsureAnyRole(XyResearchAccessPolicy.ResearchRoleCodes);
-
-    [Obsolete("请改用 [XyAuthorize(XyRole.ResearchManager)]。", error: false)]
-    public Task RequireResearchManagerAccess() => EnsureAnyRole(XyResearchAccessPolicy.ResearchManagerRoleCodes);
-
-    [Obsolete("请改用 [XyAuthorize(XyRole.Compliance)]。", error: false)]
-    public Task RequireComplianceAccess() => EnsureAnyRole(XyResearchAccessPolicy.ComplianceRoleCodes);
-
-    [Obsolete("请改用 [XyAuthorize(XyRole.Operation)]。", error: false)]
-    public Task RequireOperationAccess() => EnsureAnyRole(XyResearchAccessPolicy.OperationRoleCodes);
+        var set = new HashSet<string>(codes.Where(c => !string.IsNullOrWhiteSpace(c)), StringComparer.OrdinalIgnoreCase);
+        _localRoleCodes = set;
+        if (httpItems != null) httpItems[cacheKey] = set;
+        return set;
+    }
 }

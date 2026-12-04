@@ -185,12 +185,13 @@ public sealed class ClientScaleService : ITransient
     /// 被试提交心理测量量表答卷，自动计算量表总得分，并驱动被试流转阶段（如T0基线完成升级至正式训练）。
     /// UnitOfWork 由门面 HTTP 方法承载。
     /// </summary>
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ScaleSubmitLocks = new();
+    // 固定 256 槽分段锁池：消除静态 ConcurrentDictionary 随用户/量表增长的永久内存泄漏
+    private static readonly SemaphoreSlim[] ScaleSubmitLocks = Enumerable.Range(0, 256).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     public async Task<long> SubmitScale(XyScaleSubmitInput input)
     {
-        var lockKey = $"{_userManager.UserId}:{input.ScaleId}:{(int)input.TimePoint}";
-        var gate = ScaleSubmitLocks.GetOrAdd(lockKey, _ => new SemaphoreSlim(1, 1));
+        var stripe = HashCode.Combine(_userManager.UserId, input.ScaleId, (int)input.TimePoint) & 0xFF;
+        var gate = ScaleSubmitLocks[stripe];
         await gate.WaitAsync();
         try
         {
@@ -419,8 +420,8 @@ public sealed class ClientScaleService : ITransient
             .ToDictionary(u => u.Key, u => u.Count() == 1 ? u.First() : throw Oops.Oh("同一道题不能重复作答"));
 
         // 全量作答门控：答卷题数必须与量表配置题数一致，缺答一律拒收
-        var questions = await _scaleQuestionRep.AsQueryable()
-            .Where(u => u.ScaleId == scaleId)
+        var questions = await _scaleQuestionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ScaleId == scaleId && u.IsDelete == false)
             .Select(u => new { u.Id, u.SortNo, u.Dimension })
             .ToListAsync();
         if (questions.Count == 0) throw Oops.Oh("量表尚未配置题目");
@@ -429,8 +430,8 @@ public sealed class ClientScaleService : ITransient
 
         // 选项隶属校验：选项必须真实存在且归属该题，杜绝前端伪造选项 Id
         var questionIds = questions.Select(u => u.Id).ToList();
-        var options = await _scaleOptionRep.AsQueryable()
-            .Where(u => questionIds.Contains(u.QuestionId))
+        var options = await _scaleOptionRep.AsQueryable().ClearFilter()
+            .Where(u => questionIds.Contains(u.QuestionId) && u.IsDelete == false)
             .Select(u => new { u.Id, u.QuestionId, u.Score })
             .ToListAsync();
         var optionMap = options.ToDictionary(u => u.Id);

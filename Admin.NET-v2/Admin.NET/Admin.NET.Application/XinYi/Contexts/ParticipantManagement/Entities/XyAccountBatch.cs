@@ -17,6 +17,7 @@ namespace Admin.NET.Application;
 /// 提供 Id、租户 Id、组织机构 Id、逻辑删除和时间戳等公共字段。
 /// </remarks>
 [SugarTable("xy_account_batch", "心忆轻训账号批次表")]
+[SugarIndex("idx_xy_account_batch_proj", nameof(ProjectId), OrderByType.Asc, nameof(SchoolId), OrderByType.Asc)]
 public class XyAccountBatch : EntityBaseTenantOrgDel
 {
     /// <summary>

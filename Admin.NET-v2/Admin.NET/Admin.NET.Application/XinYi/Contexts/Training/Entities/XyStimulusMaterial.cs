@@ -12,6 +12,7 @@ namespace Admin.NET.Application;
 /// 📘 语法：[SugarTable] 定义 ORM 表名和注释，[MaxLength] 约束字段最大字符数。
 /// </summary>
 [SugarTable("xy_stimulus_material", "心忆轻训刺激材料表")]
+[SugarIndex("idx_xy_stimulus_task_enabled", nameof(TaskId), OrderByType.Asc, nameof(IsEnabled), OrderByType.Asc)]
 public class XyStimulusMaterial : EntityBaseTenantOrgDel
 {
     /// <summary>

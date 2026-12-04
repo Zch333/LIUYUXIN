@@ -64,6 +64,8 @@ public sealed class ClientConsentService : ITransient
         if (!input.Confirmed) throw Oops.Oh("必须确认知情同意后才能进入训练流程");
 
         var participant = await _gate.RequireStudentAccess();
+        if (participant.Status is XyParticipantStatusEnum.Frozen or XyParticipantStatusEnum.Withdrawn or XyParticipantStatusEnum.Lost or XyParticipantStatusEnum.Completed)
+            throw Oops.Oh("当前账号已退出、冻结、失访或完成项目，无法重新签署知情同意");
         // P2：模板为共享配置，ClearFilter 后再按 Id 取
         var templates = await _consentTemplateRep.AsQueryable().ClearFilter()
             .Where(u => u.Id == input.TemplateId && u.IsDelete == false)
@@ -84,9 +86,13 @@ public sealed class ClientConsentService : ITransient
             SignatureHash = input.SignatureHash ?? XyHash.Sha256($"{participant.Id}:{template.Id}:{DateTime.Now:O}")
         });
 
-        // 变更档案状态：由待知情升级为待基线测评（T0阶段），状态流转由纯函数决定
+        // 变更档案状态：仅当本人同意+未成年人监护授权均满足时，才推进至待基线（T0）阶段，与管理端 SyncGuardianConsentStatus 口径一致
         participant.ConsentStatus = XyConsentStatusEnum.Signed;
-        participant.Status = XyParticipantStateMachine.OnConsentSigned(participant.Status);
+        if (participant.Status == XyParticipantStatusEnum.PendingConsent
+            && XyConsentGating.IsConsentPassed(participant.ConsentStatus, participant.GuardianConsentStatus, participant.IsMinor))
+        {
+            participant.Status = XyParticipantStateMachine.OnConsentSigned(participant.Status);
+        }
         await _participantRep.AsUpdateable(participant).UpdateColumns(u => new { u.ConsentStatus, u.Status }).ExecuteCommandAsync();
     }
 }
