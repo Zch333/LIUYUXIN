@@ -75,7 +75,7 @@ export const createSeededRandom = (seed: RandomSeed): RandomGenerator => {
 };
 
 /** 运行时默认随机数生成器（基于当前时间戳和 UserAgent，每次页面加载不同） */
-const runtimeRandom = createSeededRandom(`runtime:${Date.now()}:${navigator.userAgent}`);
+const runtimeRandom = createSeededRandom(`runtime:${Math.floor(performance.timeOrigin + performance.now())}:${navigator.userAgent}`);
 
 /**
  * 解析随机源：将函数/种子/undefined 统一转换为 RandomGenerator。
