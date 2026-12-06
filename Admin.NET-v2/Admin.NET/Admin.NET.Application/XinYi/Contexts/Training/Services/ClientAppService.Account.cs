@@ -80,4 +80,22 @@ public partial class ClientAppService
     /// </summary>
     [HttpPost("notification/read-all"), DisplayName("心忆轻训全部消息已读")]
     public Task ReadAllNotifications() => _accountService.ReadAllNotifications();
+
+    /// <summary>
+    /// 获取星尘兑换商品目录、余额与历史兑换记录。
+    /// </summary>
+    [HttpGet("stardust/rewards"), DisplayName("心忆轻训星尘兑换目录")]
+    public Task<object> StardustRewards() => _accountService.StardustRewards();
+
+    /// <summary>
+    /// 使用星尘兑换星球皮肤、头像框或实体文创。
+    /// </summary>
+    [HttpPost("stardust/redeem"), DisplayName("心忆轻训星尘兑换")]
+    public Task<object> RedeemStardust([FromBody] XyStardustRedeemInput input) => _accountService.RedeemStardust(input);
+
+    /// <summary>
+    /// 获取当前学生的《个人信息处理报告》。
+    /// </summary>
+    [HttpGet("privacy-report"), DisplayName("心忆轻训个人信息处理报告")]
+    public Task<XyClientPrivacyReportOutput> PrivacyReport() => _accountService.PrivacyReport();
 }

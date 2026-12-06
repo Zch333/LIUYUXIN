@@ -206,6 +206,45 @@ public static class XyEmotionSafetyValve
     {
         return consecutiveFailures >= threshold;
     }
+
+    /// <summary>
+    /// 训练负荷动态安全阀建议（申报书 3.4.2）。
+    /// 触发条件（满足任一即可）：
+    /// 1) 最近连续 3 次训练正确率均低于 50%；
+    /// 2) 连续 2 周 SAI-C 量表得分持续上升且累计增幅超过 5 分。
+    /// ✅ 纯函数，文案严格遵循非诊断化红线。
+    /// </summary>
+    public sealed record RestDayRecommendation(bool ShouldRest, string Reason, string Message);
+
+    public static RestDayRecommendation EvaluateRestDayRecommendation(
+        IReadOnlyList<double> recentSessionAccuracies,
+        IReadOnlyList<decimal> recentWeeklySaicScores)
+    {
+        var lowAccuracyStreak = recentSessionAccuracies.Count >= 3
+            && recentSessionAccuracies[^1] < 0.50
+            && recentSessionAccuracies[^2] < 0.50
+            && recentSessionAccuracies[^3] < 0.50;
+
+        var saicRisingTwoWeeks = recentWeeklySaicScores.Count >= 3
+            && recentWeeklySaicScores[^1] > recentWeeklySaicScores[^2]
+            && recentWeeklySaicScores[^2] > recentWeeklySaicScores[^3]
+            && (recentWeeklySaicScores[^1] - recentWeeklySaicScores[^3]) > 5m;
+
+        if (lowAccuracyStreak || saicRisingTwoWeeks)
+        {
+            var reason = lowAccuracyStreak && saicRisingTwoWeeks
+                ? "连续3次训练正确率偏低且近2周量表波动上升"
+                : lowAccuracyStreak
+                    ? "连续3次训练正确率低于50%"
+                    : "近2周量表得分持续上升超过5分";
+            return new RestDayRecommendation(
+                true,
+                reason,
+                "你的星球需要充能，建议休息1天，可先尝试5秒正念呼吸放松后再继续。");
+        }
+
+        return new RestDayRecommendation(false, "负荷处于适宜区间", "当前训练节奏平稳，继续按自己的步伐练习即可。");
+    }
 }
 
 /// <summary>

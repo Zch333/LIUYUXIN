@@ -54,6 +54,8 @@ export const teacherApi = {
 	classRiskList: (id: XinyiId) => http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/risk-list`),
 	/** 班级训练趋势（默认近 7 天完成率逐日数据） GET /api/xinyi/teacher/class/:id/training-trend */
 	classTrainingTrend: (id: XinyiId, days = 7) => http.get<XinyiRecord[]>(`/api/xinyi/teacher/class/${id}/training-trend`, { days }),
+	/** 班级整体焦虑水平热力图（近 N 周匿名聚合分布） GET /api/xinyi/teacher/class/:id/anxiety-heatmap */
+	classAnxietyHeatmap: (id: XinyiId, weeks = 4) => http.get<XinyiRecord>(`/api/xinyi/teacher/class/${id}/anxiety-heatmap`, { weeks }),
 
 	/* ---- 学生关注列表 ---- */
 

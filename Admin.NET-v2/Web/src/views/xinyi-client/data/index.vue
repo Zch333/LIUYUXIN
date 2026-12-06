@@ -1,6 +1,23 @@
 <template>
 	<ClientLayout>
-		<XinyiSection title="个人数据管理" subtitle="提交个人数据导出、去标识化删除或退出研究申请。申请将进入合规审核流程。">
+		<XinyiSection title="个人信息处理报告" subtitle="依据《个人信息保护法》与项目伦理审查要求透明披露您的数据处理情况。">
+			<div class="xy-record-toolbar">
+				<span>伦理审查批件号：<strong>{{ privacyReport?.ethicsApprovalNo ?? 'SDNU2025-011-PSY' }}</strong></span>
+				<el-button type="primary" plain :disabled="!privacyReport" @click="exportPrivacyReport">导出报告（JSON）</el-button>
+			</div>
+			<el-descriptions v-if="privacyReport" :column="2" border size="small">
+				<el-descriptions-item label="匿名被试编号">{{ privacyReport.participantNo }}</el-descriptions-item>
+				<el-descriptions-item label="心理支持热线">{{ privacyReport.supportHotline }}</el-descriptions-item>
+				<el-descriptions-item label="已完成训练场次">{{ privacyReport.finishedTrainingSessions }}</el-descriptions-item>
+				<el-descriptions-item label="已提交量表份数">{{ privacyReport.submittedScaleResponses }}</el-descriptions-item>
+				<el-descriptions-item label="最小采集原则" :span="2">{{ privacyReport.dataMinimizationSummary }}</el-descriptions-item>
+				<el-descriptions-item label="加密与去标识化" :span="2">{{ privacyReport.encryptionAndDesensitization }}</el-descriptions-item>
+				<el-descriptions-item label="留存与自动销毁" :span="2">{{ privacyReport.retentionPolicy }}</el-descriptions-item>
+				<el-descriptions-item label="注销与退出权利" :span="2">{{ privacyReport.erasureRightsSummary }}</el-descriptions-item>
+			</el-descriptions>
+		</XinyiSection>
+
+		<XinyiSection title="个人数据管理" subtitle="提交个人数据导出、去标识化删除或退出研究申请。申请将进入合规审核流程。" class="xy-record-section">
 			<el-alert
 				title="导出文件生成后仅在页面显示的有效期内可下载；过期后需要重新提交导出申请。"
 				type="info"
@@ -111,7 +128,7 @@ import type { FormInstance, FormRules } from 'element-plus';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import { clientApi, type XinyiClientDataRequest } from '/@/api/xinyi/modules/client';
-import type { XinyiId } from '/@/api/xinyi';
+import type { XinyiId, XinyiRecord } from '/@/api/xinyi';
 import { downloadStreamFile } from '/@/utils/download';
 
 const formRef = ref<FormInstance>();
@@ -124,6 +141,7 @@ const rules: FormRules = {
 	],
 };
 const rows = ref<XinyiClientDataRequest[]>([]);
+const privacyReport = ref<XinyiRecord>();
 const loading = ref(false);
 const submitting = ref(false);
 const downloadingId = ref<XinyiId | null>(null);
@@ -131,16 +149,32 @@ const downloadingId = ref<XinyiId | null>(null);
 const load = async () => {
 	loading.value = true;
 	try {
-		rows.value = (await clientApi.dataRequestList()) ?? [];
+		const [listData, reportData] = await Promise.all([
+			clientApi.dataRequestList(),
+			clientApi.privacyReport().catch(() => undefined),
+		]);
+		rows.value = listData ?? [];
+		privacyReport.value = reportData;
 	} finally {
 		loading.value = false;
 	}
 };
 
+const exportPrivacyReport = () => {
+	if (!privacyReport.value) return;
+	const blob = new Blob([JSON.stringify(privacyReport.value, null, 2)], { type: 'application/json;charset=utf-8' });
+	const url = URL.createObjectURL(blob);
+	const anchor = document.createElement('a');
+	anchor.href = url;
+	anchor.download = `xinyi-privacy-report-${privacyReport.value.participantNo || 'self'}.json`;
+	anchor.click();
+	URL.revokeObjectURL(url);
+};
+
 const confirmSensitiveRequest = async () => {
 	if (form.requestType === 2) {
 		await ElMessageBox.confirm(
-			'审批通过后，系统将撤回与您身份直接绑定的信息并停用账号。该操作不能通过页面撤销。',
+			'审批通过后，系统将撤回与您身份直接绑定的信息并在 48 小时内完成清除停用。该操作不能通过页面撤销。',
 			'确认提交删除申请',
 			{ type: 'warning', confirmButtonText: '继续提交', cancelButtonText: '取消' }
 		);

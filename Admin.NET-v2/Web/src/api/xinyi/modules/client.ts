@@ -106,6 +106,12 @@ export const clientApi = {
 	myReport: () => http.get<XinyiRecord>('/api/xinyi/client/report/my'),
 	/** 获取学生端匿名排行榜（同班/同项目） GET /api/xinyi/client/ranking */
 	ranking: () => http.get<XinyiClientRankingRow[]>('/api/xinyi/client/ranking'),
+	/** 获取星尘兑换商品目录与历史记录 GET /api/xinyi/client/stardust/rewards */
+	stardustRewards: () => http.get<XinyiRecord>('/api/xinyi/client/stardust/rewards'),
+	/** 提交星尘兑换 POST /api/xinyi/client/stardust/redeem */
+	redeemStardust: (rewardCode: string) => http.post<XinyiRecord>('/api/xinyi/client/stardust/redeem', { rewardCode }),
+	/** 获取个人信息处理报告 GET /api/xinyi/client/privacy-report */
+	privacyReport: () => http.get<XinyiRecord>('/api/xinyi/client/privacy-report'),
 
 	/* ---- 数据合规 ---- */
 

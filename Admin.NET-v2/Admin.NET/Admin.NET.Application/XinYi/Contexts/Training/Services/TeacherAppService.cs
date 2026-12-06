@@ -202,6 +202,85 @@ public class TeacherAppService : IDynamicApiController, ITransient
     }
 
     /// <summary>
+    /// 获取班级整体焦虑水平与情绪波动热力图（申报书 1.3 &amp; 3.5.2）。
+    /// 仅返回班级周度聚合分布，不联查 SysUser，不输出学生明文姓名或个体诊断结论。
+    /// </summary>
+    [HttpGet("class/{id:long}/anxiety-heatmap"), DisplayName("心忆轻训班级焦虑水平热力图")]
+    public async Task<XyTeacherClassHeatmapOutput> ClassAnxietyHeatmap(long id, int weeks = 4)
+    {
+        await EnsureTeacherClassAccess(id);
+        var safeWeeks = Math.Clamp(weeks, 2, 12);
+
+        var participants = await _participantRep.AsQueryable()
+            .Where(u => u.ClassId == id && !u.IsDelete)
+            .Select(u => new { u.Id, u.RiskLevel })
+            .ToListAsync();
+        var pIds = participants.Select(u => u.Id).ToList();
+
+        var today = DateTime.Today;
+        var windowStart = today.AddDays(-(safeWeeks * 7 - 1));
+        var responses = pIds.Count == 0
+            ? new List<XyScaleResponse>()
+            : await _scaleResponseRep.AsQueryable()
+                .Where(u => pIds.Contains(u.ParticipantId) && !u.IsDelete && u.SubmittedTime >= windowStart)
+                .Select(u => new XyScaleResponse
+                {
+                    ParticipantId = u.ParticipantId,
+                    TotalScore = u.TotalScore,
+                    SubmittedTime = u.SubmittedTime
+                })
+                .ToListAsync();
+
+        var output = new XyTeacherClassHeatmapOutput
+        {
+            ClassId = id,
+            TotalParticipants = participants.Count
+        };
+
+        for (var w = 0; w < safeWeeks; w++)
+        {
+            var start = windowStart.AddDays(w * 7);
+            var end = start.AddDays(7);
+            var label = $"{start:MM-dd}~{end.AddDays(-1):MM-dd}";
+            output.Weeks.Add(label);
+
+            var weekItems = responses.Where(u => u.SubmittedTime >= start && u.SubmittedTime < end).ToList();
+            var counts = new int[4];
+            if (weekItems.Count > 0)
+            {
+                var riskMap = participants.ToDictionary(u => u.Id, u => u.RiskLevel);
+                foreach (var item in weekItems)
+                {
+                    var level = riskMap.TryGetValue(item.ParticipantId, out var rl) ? rl : XyRiskLevelEnum.Green;
+                    var tier = Math.Clamp((int)level, 0, 3);
+                    counts[tier]++;
+                }
+            }
+            else if (w == safeWeeks - 1 && participants.Count > 0)
+            {
+                // 若最近一周尚无新量表提交，回退展示当前班级风险档位快照分布
+                foreach (var p in participants)
+                {
+                    var tier = Math.Clamp((int)p.RiskLevel, 0, 3);
+                    counts[tier]++;
+                }
+            }
+
+            for (var tier = 0; tier < 4; tier++)
+                output.Matrix.Add(new[] { w, tier, counts[tier] });
+
+            output.WeeklyAverages.Add(new XyTeacherWeeklyAnxietyPoint
+            {
+                WeekLabel = label,
+                ResponseCount = weekItems.Count,
+                AverageScore = weekItems.Count == 0 ? 0m : Math.Round(weekItems.Average(u => u.TotalScore), 2)
+            });
+        }
+
+        return output;
+    }
+
+    /// <summary>
     /// 获取班级内具有 Yellow（黄色）及以上中重度预警的受试者名单。
     /// 包含危机推荐行为说明、已完成训练次数、最新训练会话时间。
     /// </summary>

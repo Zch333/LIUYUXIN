@@ -309,7 +309,7 @@ public sealed class ClientAccountService : ITransient
             .Select((u, index) => (object)new
             {
                 rank = index + 1,
-                displayName = $"同学{index + 1:00}",
+                displayName = XyStardustCatalog.FormatAnonymousExplorerName(index + 1),
                 points = u.Points,
                 finishedSessions = u.FinishedSessions,
                 isCurrent = u.ParticipantId == participant.Id
@@ -413,5 +413,126 @@ public sealed class ClientAccountService : ITransient
             .SetColumns(u => u.IsRead == true)
             .Where(u => u.UserId == userId && !u.IsRead && !u.IsDelete)
             .ExecuteCommandAsync();
+    }
+
+    /// <summary>
+    /// 获取星尘兑换商品目录、当前可用星尘余额与历史兑换记录（申报书 WP2.2.2）。
+    /// </summary>
+    public async Task<object> StardustRewards()
+    {
+        var participant = await _gate.RequireStudentAccess();
+        // SqlSugar Scoped 连接不支持同连接并发 Task.WhenAll，顺次执行避免并发异常
+        var balance = await _pointLedgerRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
+            .SumAsync(u => u.Points);
+        var rawRedemptions = await _pointLedgerRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.SourceType == XyStardustCatalog.RedeemSourceType)
+            .OrderByDescending(u => u.CreateTime)
+            .Take(20)
+            .Select(u => new
+            {
+                u.Id,
+                u.Points,
+                u.SourceId,
+                u.CreateTime
+            })
+            .ToListAsync();
+        var redemptions = rawRedemptions.Select(u => new
+        {
+            id = u.Id,
+            points = Math.Abs(u.Points),
+            sourceId = u.SourceId,
+            createTime = u.CreateTime
+        }).ToList();
+        return new
+        {
+            balance,
+            items = XyStardustCatalog.Items.Select(item => new
+            {
+                code = item.Code,
+                name = item.Name,
+                category = item.Category,
+                costPoints = item.CostPoints,
+                description = item.Description,
+                canRedeem = balance >= item.CostPoints
+            }).ToList(),
+            redemptions
+        };
+    }
+
+    /// <summary>
+    /// 使用星尘兑换星球皮肤、头像框或实体文创（防透支扣减并写入合规审计日志）。
+    /// </summary>
+    public async Task<object> RedeemStardust(XyStardustRedeemInput input)
+    {
+        var reward = XyStardustCatalog.Find(input?.RewardCode)
+            ?? throw Oops.Oh("兑换项不存在");
+        var participant = await _gate.RequireStudentAccess();
+        var balance = await _pointLedgerRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
+            .SumAsync(u => u.Points);
+        if (balance < reward.CostPoints)
+            throw Oops.Oh($"当前星尘不足（需要 {reward.CostPoints}，当前 {balance}）");
+
+        var ledger = await _pointLedgerRep.AsInsertable(new XyPointLedger
+        {
+            ParticipantId = participant.Id,
+            Points = -reward.CostPoints,
+            SourceType = XyStardustCatalog.RedeemSourceType,
+            SourceId = Math.Abs(reward.Code.GetHashCode())
+        }).ExecuteReturnEntityAsync();
+
+        await _auditRep.InsertAsync(XyAuditWriter.CreateEvent(
+            _userManager.UserId,
+            "StardustRedeem",
+            participant.Id,
+            participant.ProjectId,
+            $"星尘兑换：{reward.Name}（{reward.Code}），消耗 {reward.CostPoints} 星尘，流水Id={ledger.Id}"));
+
+        return new
+        {
+            ledgerId = ledger.Id,
+            rewardCode = reward.Code,
+            rewardName = reward.Name,
+            costPoints = reward.CostPoints,
+            remainingBalance = balance - reward.CostPoints,
+            message = $"已申请兑换「{reward.Name}」，实体文创将由心理委员或项目组统筹发放。"
+        };
+    }
+
+    /// <summary>
+    /// 生成当前学生的《个人信息处理报告》（申报书 3.4.4：知情权、存储期限与销毁承诺）。
+    /// </summary>
+    public async Task<XyClientPrivacyReportOutput> PrivacyReport()
+    {
+        var participant = await _gate.RequireStudentAccess();
+        var sessionCount = await _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished)
+            .CountAsync();
+        var scaleCount = await _scaleResponseRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
+            .CountAsync();
+        var consentCount = await _auditRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && u.Action == "ConsentSign")
+            .CountAsync();
+        var requestCount = await _dataRequestRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
+            .CountAsync();
+
+        return new XyClientPrivacyReportOutput
+        {
+            EthicsApprovalNo = "SDNU2025-011-PSY",
+            SupportHotline = "0531-86180038",
+            ParticipantNo = participant.ParticipantNo,
+            DataMinimizationSummary = "遵循最小可用原则，仅采集匿名被试编号、年级/班级、训练反应时与正确率、情绪日志及研究量表得分，不采集身份证号与家庭住址。",
+            EncryptionAndDesensitization = "全站 HTTPS 传输 + JWT 鉴权；导出与研究分析采用去标识化假名与 AES-256 加密流，学生匿名排行不展示真实姓名。",
+            RetentionPolicy = "研究项目结束后 90 天内自动销毁原始训练日志，仅保留脱敏聚合统计数据用于学术研究与教育改进。",
+            ErasureRightsSummary = "您可随时在本页提交个人数据导出、去标识化删除或退出研究申请；删除/注销申请审核通过后 48 小时内完成清除。",
+            FinishedTrainingSessions = sessionCount,
+            SubmittedScaleResponses = scaleCount,
+            SignedConsentRecords = consentCount,
+            SubmittedDataRequests = requestCount,
+            GeneratedAt = DateTime.Now
+        };
     }
 }
