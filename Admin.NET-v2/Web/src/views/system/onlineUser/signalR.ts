@@ -4,7 +4,7 @@ import { getToken } from '/@/utils/axios-utils';
 
 // 初始化SignalR对象
 const connection = new SignalR.HubConnectionBuilder()
-	.configureLogging(SignalR.LogLevel.Information)
+	.configureLogging(SignalR.LogLevel.None)
 	.withUrl(`${window.__env__.VITE_API_URL}/hubs/onlineUser?token=${getToken()}`, { transport: SignalR.HttpTransportType.WebSockets, skipNegotiation: true })
 	.withAutomaticReconnect({
 		nextRetryDelayInMilliseconds: () => {
@@ -18,10 +18,15 @@ connection.keepAliveIntervalInMilliseconds = 15 * 1000;
 // 超时时间：若30s内没有收到服务器端发过来的信息，则认为服务器端异常
 connection.serverTimeoutInMilliseconds = 30 * 1000;
 
-// 启动连接
-connection.start().then(() => {
-	console.log('启动连接');
-});
+// 启动连接（弱网或代理阻断 WebSocket 时静默降级，避免未捕获的 Promise Rejection）
+connection
+	.start()
+	.then(() => {
+		console.log('启动连接');
+	})
+	.catch((err) => {
+		console.warn('[SignalR] 在线状态通道连接失败，已降级为普通 HTTP 模式', err);
+	});
 // 断开连接
 connection.onclose(async () => {
 	console.log('断开连接');

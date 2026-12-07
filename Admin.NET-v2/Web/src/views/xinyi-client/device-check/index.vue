@@ -52,6 +52,7 @@ import { clientApi } from '/@/api/xinyi';
 const router = useRouter();
 const checking = ref(false);
 const submitting = ref(false);
+const networkChecked = ref(false);
 type DeviceCheckConfig = {
 	requiredKeys?: string[];
 	minWidth?: number;
@@ -122,10 +123,12 @@ const checkAudio = async () => {
 	if (!AudioContextCtor) return false;
 	const ctx = new AudioContextCtor();
 	try {
-		if (ctx.state === 'suspended') await ctx.resume();
+		if (ctx.state === 'suspended') {
+			await Promise.race([ctx.resume(), new Promise((resolve) => window.setTimeout(resolve, 400))]);
+		}
 		return ctx.state === 'running';
 	} finally {
-		await ctx.close();
+		await ctx.close().catch(() => undefined);
 	}
 };
 
@@ -145,7 +148,7 @@ const applyStaticChecks = () => {
 	result.fullscreenSupported = !!document.fullscreenEnabled;
 	result.screenOk = window.innerWidth >= minWidth && window.innerHeight >= minHeight;
 	result.keyboardOk = requiredKeys.value.every((key) => pressedKeys.has(key));
-	result.online = navigator.onLine;
+	result.online = navigator.onLine || networkChecked.value;
 };
 
 const runChecks = async () => {
@@ -156,6 +159,7 @@ const runChecks = async () => {
 		applyStaticChecks();
 		const [latency, fps, audioOk] = await Promise.all([measureNetwork(), estimateFps(), checkAudio().catch(() => false)]);
 		result.networkLatencyMs = latency;
+		networkChecked.value = true;
 		result.fpsEstimate = fps;
 		result.audioOk = audioOk;
 		applyStaticChecks();
@@ -167,11 +171,26 @@ const runChecks = async () => {
 const onKeyDown = (event: KeyboardEvent) => {
 	if (requiredKeys.value.includes(event.code)) pressedKeys.add(event.code);
 	applyStaticChecks();
+	if (!result.audioOk) {
+		checkAudio()
+			.then((ok) => {
+				if (ok) result.audioOk = true;
+			})
+			.catch(() => undefined);
+	}
 };
 
 const isPassed = computed(
 	() =>
-		result.fullscreenSupported && result.screenOk && result.keyboardOk && result.audioOk && result.online && result.networkLatencyMs > 0 && result.networkLatencyMs <= 2000 && result.fpsEstimate >= 30
+		result.fullscreenSupported &&
+		result.screenOk &&
+		result.keyboardOk &&
+		result.audioOk &&
+		result.online &&
+		networkChecked.value &&
+		result.networkLatencyMs >= 0 &&
+		result.networkLatencyMs <= 2000 &&
+		result.fpsEstimate >= 30
 );
 
 const resultLevel = computed(() => (isPassed.value ? 'Passed' : 'Failed'));
