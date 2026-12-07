@@ -35,7 +35,12 @@ public class XyWordSpecLiveTests
         using var studentClient = await CreateAuthedClientAsync("xinyi_student_ready", ct);
         using var teacherClient = await CreateAuthedClientAsync("xinyi_teacher", ct);
 
-        // 1. 星尘兑换目录
+        // 0. 今日待办接口包含动态负荷安全阀字段
+        var today = await GetResultAsync(studentClient, "/api/xinyi/client/today", ct);
+        Assert.True(today.TryGetProperty("restDayRecommended", out _), "Missing restDayRecommended property");
+        Assert.True(today.TryGetProperty("restDayMessage", out _), "Missing restDayMessage property");
+
+        // 1. 星尘兑换目录（含确定性商品 ID）
         var rewards = await GetResultAsync(studentClient, "/api/xinyi/client/stardust/rewards", ct);
         Assert.True(rewards.TryGetProperty("balance", out _), "Missing balance property");
         var rewardList = rewards.GetProperty("items");

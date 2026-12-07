@@ -341,6 +341,12 @@ export interface XinyiTodayOutput {
 	gentleReminder?: string | null;
 	/** 是否已有 HRV 记录（仅布尔态，不展示指标） */
 	hrvRecorded?: boolean;
+	/** 训练负荷动态安全阀：是否建议今日休整充能 */
+	restDayRecommended?: boolean;
+	/** 安全阀触发原因（非诊断化） */
+	restDayReason?: string;
+	/** 安全阀温和提醒文案 */
+	restDayMessage?: string;
 }
 
 /** 学生端匿名排行榜行（同班/同项目，不暴露真实姓名） */

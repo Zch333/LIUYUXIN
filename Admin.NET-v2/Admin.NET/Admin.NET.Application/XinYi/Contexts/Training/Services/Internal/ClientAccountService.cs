@@ -16,6 +16,7 @@ public sealed class ClientAccountService : ITransient
     private readonly UserManager _userManager;
     private readonly SqlSugarRepository<XyParticipant> _participantRep;
     private readonly SqlSugarRepository<XyTrainingSession> _sessionRep;
+    private readonly SqlSugarRepository<XyScale> _scaleRep;
     private readonly SqlSugarRepository<XyScaleResponse> _scaleResponseRep;
     private readonly SqlSugarRepository<XyPointLedger> _pointLedgerRep;
     private readonly SqlSugarRepository<XyDataRequest> _dataRequestRep;
@@ -30,6 +31,7 @@ public sealed class ClientAccountService : ITransient
         UserManager userManager,
         SqlSugarRepository<XyParticipant> participantRep,
         SqlSugarRepository<XyTrainingSession> sessionRep,
+        SqlSugarRepository<XyScale> scaleRep,
         SqlSugarRepository<XyScaleResponse> scaleResponseRep,
         SqlSugarRepository<XyPointLedger> pointLedgerRep,
         SqlSugarRepository<XyDataRequest> dataRequestRep,
@@ -43,6 +45,7 @@ public sealed class ClientAccountService : ITransient
         _userManager = userManager;
         _participantRep = participantRep;
         _sessionRep = sessionRep;
+        _scaleRep = scaleRep;
         _scaleResponseRep = scaleResponseRep;
         _pointLedgerRep = pointLedgerRep;
         _dataRequestRep = dataRequestRep;
@@ -79,25 +82,46 @@ public sealed class ClientAccountService : ITransient
 
         var task = await _planResolver.ResolveTodayTaskAsync(participant, today);
 
-        // 独立读路径并行（A 串行 4×RTT → B 并行 1×wall-clock；不 Task.Run，避免跨线程抢 SqlSugar Scope）
+        // SqlSugar Scoped 连接不支持同连接并发 Task.WhenAll，顺次执行避免并发异常
         var finishedQuery = _sessionRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id && u.StartTime >= today && u.Status == XySessionStatusEnum.Finished);
         if (task != null) finishedQuery = finishedQuery.Where(u => u.TaskId == task.Id);
 
-        var finishedTask = finishedQuery.AnyAsync();
-        var deviceTask = _auditRep.AsQueryable().ClearFilter()
+        var finished = await finishedQuery.AnyAsync();
+        var deviceChecked = await _auditRep.AsQueryable().ClearFilter()
             .AnyAsync(u => u.UserId == userId && u.Action == "DeviceCheck" && u.EventTime >= today);
-        var t0Task = _scaleResponseRep.AsQueryable().ClearFilter()
+        var hasT0ScaleTodo = !await _scaleResponseRep.AsQueryable().ClearFilter()
             .AnyAsync(u => u.ParticipantId == participant.Id && u.TimePoint == XyScaleTimePointEnum.T0);
-        var hrvTask = _hrvRep.AsQueryable().ClearFilter()
+        var hrvRecorded = await _hrvRep.AsQueryable().ClearFilter()
             .AnyAsync(u => u.ParticipantId == participant.Id);
 
-        await Task.WhenAll(finishedTask, deviceTask, t0Task, hrvTask);
+        // 训练负荷动态安全阀（申报书 3.4.2）：近 3 次训练正确率 + 近 3 次 SAI-C 得分
+        var recentSessions = await _sessionRep.AsQueryable().ClearFilter()
+            .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished && u.TotalTrialsCount > 0)
+            .OrderByDescending(u => u.EndTime)
+            .Take(3)
+            .Select(u => new { u.CorrectTrialsCount, u.TotalTrialsCount })
+            .ToListAsync();
+        recentSessions.Reverse();
+        var recentAccuracies = recentSessions
+            .Select(u => (double)u.CorrectTrialsCount / Math.Max(1, u.TotalTrialsCount))
+            .ToList();
 
-        var finished = await finishedTask;
-        var deviceChecked = await deviceTask;
-        var hasT0ScaleTodo = !await t0Task;
-        var hrvRecorded = await hrvTask;
+        var saicScaleIds = await _scaleRep.AsQueryable().ClearFilter()
+            .Where(u => !u.IsDelete && u.Code != null && u.Code.Contains("SAI-C"))
+            .Select(u => u.Id)
+            .ToListAsync();
+        var recentSaicScores = saicScaleIds.Count == 0
+            ? new List<decimal>()
+            : await _scaleResponseRep.AsQueryable().ClearFilter()
+                .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && saicScaleIds.Contains(u.ScaleId))
+                .OrderByDescending(u => u.SubmittedTime)
+                .Take(3)
+                .Select(u => u.TotalScore)
+                .ToListAsync();
+        recentSaicScores.Reverse();
+
+        var restRecommendation = XyEmotionSafetyValve.EvaluateRestDayRecommendation(recentAccuracies, recentSaicScores);
 
         var gatingStep = XyConsentGating.ResolveGatingStep(
             participant.Status, participant.ConsentStatus, participant.GuardianConsentStatus,
@@ -120,8 +144,13 @@ public sealed class ClientAccountService : ITransient
                 ParamsJson = task.ParamsJson,
                 DifficultyRuleJson = task.DifficultyRuleJson
             },
-            GentleReminder = XyFeedbackGenerator.TodayReminder(gatingStep),
-            HrvRecorded = hrvRecorded
+            GentleReminder = restRecommendation.ShouldRest
+                ? restRecommendation.Message
+                : XyFeedbackGenerator.TodayReminder(gatingStep),
+            HrvRecorded = hrvRecorded,
+            RestDayRecommended = restRecommendation.ShouldRest,
+            RestDayReason = restRecommendation.Reason,
+            RestDayMessage = restRecommendation.Message
         };
     }
 
@@ -142,25 +171,21 @@ public sealed class ClientAccountService : ITransient
         // 学生端个人视图：仅限当前登录学生本人数据，防止跨被试数据泄露
         var participant = await _gate.RequireStudentAccess();
 
-        // 单次分组聚合星尘总分与衰减分，同时并行读取已完成会话时间（4次串行→2次并行，且统一 ClearFilter）
-        var ledgerTask = _pointLedgerRep.AsQueryable().ClearFilter()
+        // SqlSugar Scoped 连接顺次执行，避免同连接并发冲突
+        var ledgerGroups = await _pointLedgerRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id && !u.IsDelete)
             .GroupBy(u => u.SourceType)
             .Select(u => new { u.SourceType, Points = SqlFunc.AggregateSum(u.Points) })
             .ToListAsync();
-        var sessionsTask = _sessionRep.AsQueryable().ClearFilter()
+        var finishedTimes = await _sessionRep.AsQueryable().ClearFilter()
             .Where(u => u.ParticipantId == participant.Id && !u.IsDelete && u.Status == XySessionStatusEnum.Finished)
             .Select(u => u.EndTime)
             .ToListAsync();
-        await Task.WhenAll(ledgerTask, sessionsTask);
-
-        var ledgerGroups = await ledgerTask;
         var points = ledgerGroups.Sum(u => u.Points);
         var decayedPoints = ledgerGroups
             .Where(u => u.SourceType == XyStardustPolicy.StardustDecaySourceType)
             .Sum(u => u.Points);
 
-        var finishedTimes = await sessionsTask;
         var sessions = finishedTimes.Count;
         var finishedDates = finishedTimes
             .Where(u => u.HasValue)
@@ -437,24 +462,37 @@ public sealed class ClientAccountService : ITransient
                 u.CreateTime
             })
             .ToListAsync();
-        var redemptions = rawRedemptions.Select(u => new
+        var redeemedCountById = rawRedemptions
+            .Where(u => u.SourceId.HasValue)
+            .GroupBy(u => u.SourceId!.Value)
+            .ToDictionary(g => g.Key, g => g.Count());
+        var redemptions = rawRedemptions.Select(u =>
         {
-            id = u.Id,
-            points = Math.Abs(u.Points),
-            sourceId = u.SourceId,
-            createTime = u.CreateTime
+            var matched = u.SourceId.HasValue ? XyStardustCatalog.FindById(u.SourceId.Value) : null;
+            return new
+            {
+                id = u.Id,
+                rewardCode = matched?.Code ?? string.Empty,
+                rewardName = matched?.Name ?? "历史星尘兑换项",
+                category = matched?.Category ?? "星尘文创",
+                points = Math.Abs(u.Points),
+                sourceId = u.SourceId,
+                createTime = u.CreateTime
+            };
         }).ToList();
         return new
         {
             balance,
             items = XyStardustCatalog.Items.Select(item => new
             {
+                id = item.Id,
                 code = item.Code,
                 name = item.Name,
                 category = item.Category,
                 costPoints = item.CostPoints,
                 description = item.Description,
-                canRedeem = balance >= item.CostPoints
+                canRedeem = balance >= item.CostPoints,
+                redeemedCount = redeemedCountById.GetValueOrDefault(item.Id, 0)
             }).ToList(),
             redemptions
         };
@@ -479,7 +517,7 @@ public sealed class ClientAccountService : ITransient
             ParticipantId = participant.Id,
             Points = -reward.CostPoints,
             SourceType = XyStardustCatalog.RedeemSourceType,
-            SourceId = Math.Abs(reward.Code.GetHashCode())
+            SourceId = reward.Id
         }).ExecuteReturnEntityAsync();
 
         await _auditRep.InsertAsync(XyAuditWriter.CreateEvent(

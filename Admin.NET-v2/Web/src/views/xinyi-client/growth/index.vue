@@ -21,7 +21,12 @@
 				<XinyiSection title="星尘兑换中心" subtitle="星尘可兑换星球皮肤、头像框及实体文创（如 1000 星尘兑换减压本）。">
 					<div class="reward-balance">当前可用星尘：<strong>{{ rewardBalance }}</strong></div>
 					<el-table :data="rewardItems" border size="small" empty-text="暂无可兑换项">
-						<el-table-column prop="name" label="兑换项" min-width="140" />
+						<el-table-column label="兑换项" min-width="150">
+							<template #default="{ row }">
+								<span>{{ row.name }}</span>
+								<el-tag v-if="num(row.redeemedCount) > 0" size="small" type="success" class="me-tag">已兑 {{ row.redeemedCount }}</el-tag>
+							</template>
+						</el-table-column>
 						<el-table-column prop="category" label="分类" width="90" />
 						<el-table-column prop="costPoints" label="所需星尘" width="90" />
 						<el-table-column prop="description" label="说明" min-width="160" show-overflow-tooltip />
@@ -39,6 +44,14 @@
 							</template>
 						</el-table-column>
 					</el-table>
+					<div v-if="redemptions.length > 0" class="growth-block">
+						<div class="growth-title">近期兑换记录</div>
+						<div class="badge-wall">
+							<el-tag v-for="rec in redemptions" :key="String(rec.id)" type="warning" effect="plain">
+								{{ rec.rewardName }}（-{{ rec.points }} 星尘）
+							</el-tag>
+						</div>
+					</div>
 				</XinyiSection>
 			</el-col>
 			<el-col :xs="24" :lg="12">
@@ -73,6 +86,7 @@ const summary = ref<XinyiRecord>();
 const rankingRows = ref<XinyiClientRankingRow[]>([]);
 const rewardBalance = ref(0);
 const rewardItems = ref<XinyiRecord[]>([]);
+const redemptions = ref<XinyiRecord[]>([]);
 const redeemingCode = ref<string | null>(null);
 const chartRef = ref<HTMLDivElement>();
 let chart: echarts.ECharts | undefined;
@@ -140,6 +154,7 @@ const loadAll = async () => {
 	rankingRows.value = rankingData ?? [];
 	rewardBalance.value = num(rewardData?.balance ?? summaryData?.points);
 	rewardItems.value = Array.isArray(rewardData?.items) ? (rewardData.items as XinyiRecord[]) : [];
+	redemptions.value = Array.isArray(rewardData?.redemptions) ? (rewardData.redemptions as XinyiRecord[]) : [];
 	await renderChart();
 };
 

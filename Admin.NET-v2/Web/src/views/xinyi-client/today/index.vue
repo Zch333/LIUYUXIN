@@ -6,6 +6,18 @@
 			</template>
 			<XinyiMetricGrid :items="metrics" />
 			<el-alert v-if="gatingMessage" :type="gatingAlertType" show-icon :title="gatingMessage" />
+			<el-alert
+				v-if="today?.restDayRecommended"
+				type="warning"
+				show-icon
+				:closable="false"
+				:title="today.restDayMessage || '你的星球需要充能，建议休息1天，可先尝试5秒正念呼吸放松后再继续。'"
+				:description="today.restDayReason ? `触发参考：${today.restDayReason}（可先点击下方体验 5 秒正念呼吸）` : undefined"
+			>
+				<template #default>
+					<el-button size="small" type="warning" plain @click="breathingVisible = true">开始 5 秒正念呼吸</el-button>
+				</template>
+			</el-alert>
 			<el-table :data="tasks" border>
 				<el-table-column prop="name" label="任务" />
 				<el-table-column prop="status" label="状态" width="120" />
@@ -16,6 +28,9 @@
 				</el-table-column>
 			</el-table>
 		</XinyiSection>
+		<el-dialog v-model="breathingVisible" title="5 秒正念呼吸充能" width="460px" destroy-on-close>
+			<BreakScreen :seconds="5" @done="breathingVisible = false" />
+		</el-dialog>
 	</ClientLayout>
 </template>
 
@@ -46,12 +61,14 @@ import { ElMessage } from 'element-plus';
 import ClientLayout from '/@/layouts/ClientLayout.vue';
 import XinyiSection from '/@/components/xinyi/XinyiSection.vue';
 import XinyiMetricGrid from '/@/components/xinyi/XinyiMetricGrid.vue';
+import BreakScreen from '/@/training-engine/components/BreakScreen.vue';
 import { clientApi, XyPermission, type XinyiTodayOutput } from '/@/api/xinyi';
 import { tryLosslessXinyiId } from '/@/utils/xinyi-id';
 
 const router = useRouter();
 /** 今日任务综合数据，由后端 /api/xinyi/client/today 返回 */
 const today = ref<XinyiTodayOutput | null>(null);
+const breathingVisible = ref(false);
 
 /** 顶部指标卡片：展示当前阶段、步骤、知情同意/设备检测/训练/生理记录状态 */
 const metrics = computed(() => [

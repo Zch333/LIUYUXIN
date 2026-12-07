@@ -97,21 +97,12 @@ public sealed class ClientGateService : ITransient
         // 若指定了 taskId，进一步过滤到该任务的完成状态
         if (taskId.HasValue) finishedQuery = finishedQuery.Where(u => u.TaskId == taskId.Value);
 
-        // 门控三读并行（A 串行 3×RTT → B WhenAll 1×wall-clock）
-        // 1. 今日是否已完成设备检测（通过审计事件判定）
-        var deviceTask = _auditRep.AsQueryable().ClearFilter()
+        // SqlSugar Scoped 连接不支持同连接并发 Task.WhenAll，顺次执行避免并发连接冲突
+        var deviceChecked = await _auditRep.AsQueryable().ClearFilter()
             .AnyAsync(u => u.UserId == _userManager.UserId && u.Action == "DeviceCheck" && u.EventTime >= today);
-        // 2. 是否已完成 T0 基线测评（量表时点 = T0）
-        var t0Task = _scaleResponseRep.AsQueryable().ClearFilter()
+        var hasT0ScaleTodo = !await _scaleResponseRep.AsQueryable().ClearFilter()
             .AnyAsync(u => u.ParticipantId == participant.Id && u.TimePoint == XyScaleTimePointEnum.T0);
-        // 3. 今日是否已完成训练（按 taskId 过滤）
-        var finishedTask = finishedQuery.AnyAsync();
-        await Task.WhenAll(deviceTask, t0Task, finishedTask);
-
-        var deviceChecked = await deviceTask;
-        // hasT0ScaleTodo = true 表示尚未完成 T0（需要做基线测评）
-        var hasT0ScaleTodo = !await t0Task;
-        var finished = await finishedTask;
+        var finished = await finishedQuery.AnyAsync();
 
         // 调用纯函数 XyConsentGating.ResolveGatingStep 计算当前门控步骤
         // 输入：被试状态、知情同意状态、监护授权状态、是否未成年、风险等级、设备检测、基线测评、今日训练

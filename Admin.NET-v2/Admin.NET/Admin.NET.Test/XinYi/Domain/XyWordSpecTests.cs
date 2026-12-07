@@ -4,7 +4,7 @@ using Xunit;
 namespace Admin.NET.Test.XinYi.Domain;
 
 /// <summary>
-/// 申报书全功能对标单元测试：五套标准量表种子、动态负荷安全阀、星尘文创目录、伦理与知情同意条款。
+/// 申报书全功能对标单元测试：五套标准量表种子、动态负荷安全阀、星尘文创目录、流失预警、90天销毁与伦理条款。
 /// </summary>
 public class XyWordSpecTests
 {
@@ -61,18 +61,66 @@ public class XyWordSpecTests
     }
 
     [Fact]
-    public void StardustCatalog_ContainsMerchNotebookAndGeneratesAnonymousExplorerNames()
+    public void StardustCatalog_HasDeterministicIdsAndGeneratesAnonymousExplorerNames()
     {
         var notebook = XyStardustCatalog.Find("merch-notebook");
         Assert.NotNull(notebook);
         Assert.Equal(1000, notebook!.CostPoints);
+        Assert.Equal(1004L, notebook.Id);
+        Assert.Equal(notebook.Code, XyStardustCatalog.FindById(notebook.Id)?.Code);
         Assert.Null(XyStardustCatalog.Find("non-existent-item"));
+        Assert.Null(XyStardustCatalog.FindById(99999L));
+
+        // 所有商品 ID 严格正数且唯一
+        Assert.Equal(XyStardustCatalog.Items.Count, XyStardustCatalog.Items.Select(i => i.Id).Distinct().Count());
+        Assert.All(XyStardustCatalog.Items, item => Assert.True(item.Id > 0));
 
         var rank1 = XyStardustCatalog.FormatAnonymousExplorerName(1);
         var rank2 = XyStardustCatalog.FormatAnonymousExplorerName(2);
         Assert.Contains("#01", rank1);
         Assert.Contains("#02", rank2);
         Assert.NotEqual(rank1, rank2);
+    }
+
+    [Fact]
+    public void RetentionPolicy_EvaluatesThreeDayAutoReminderAndSevenDayTeacherFollowUp()
+    {
+        var active = XyRetentionPolicy.EvaluateDropout(2);
+        Assert.Equal(XyRetentionPolicy.DropoutAction.None, active.Action);
+
+        var day3 = XyRetentionPolicy.EvaluateDropout(3);
+        Assert.Equal(XyRetentionPolicy.DropoutAction.AutoStudentReminder, day3.Action);
+        Assert.Contains("你的星球正在黯淡", day3.StudentMessage);
+        Assert.Null(day3.TeacherAlertMessage);
+        Assert.True(XyFeedbackGenerator.IsCompliant(day3.StudentMessage));
+
+        var day7 = XyRetentionPolicy.EvaluateDropout(7);
+        Assert.Equal(XyRetentionPolicy.DropoutAction.TeacherFollowUp, day7.Action);
+        Assert.NotNull(day7.TeacherAlertMessage);
+        Assert.True(XyFeedbackGenerator.IsCompliant(day7.StudentMessage));
+        Assert.True(XyFeedbackGenerator.IsCompliant(day7.TeacherAlertMessage!));
+    }
+
+    [Fact]
+    public void LogRetentionPolicy_EnforcesNinetyDayWindowAndDataLockGuard()
+    {
+        var now = new DateTime(2026, 12, 7, 12, 0, 0);
+
+        var activeProject = XyLogRetentionPolicy.EvaluateProjectRawLogPurge(
+            XyReviewStatusEnum.Approved, now.AddDays(-120), false, now);
+        Assert.False(activeProject.ShouldPurge);
+
+        var withinWindow = XyLogRetentionPolicy.EvaluateProjectRawLogPurge(
+            XyReviewStatusEnum.Completed, now.AddDays(-89), false, now);
+        Assert.False(withinWindow.ShouldPurge);
+
+        var lockedProject = XyLogRetentionPolicy.EvaluateProjectRawLogPurge(
+            XyReviewStatusEnum.Completed, now.AddDays(-100), true, now);
+        Assert.False(lockedProject.ShouldPurge);
+
+        var eligible = XyLogRetentionPolicy.EvaluateProjectRawLogPurge(
+            XyReviewStatusEnum.Completed, now.AddDays(-90), false, now);
+        Assert.True(eligible.ShouldPurge);
     }
 
     [Fact]
